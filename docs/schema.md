@@ -58,7 +58,7 @@ The old app enforced the rules in the page. Here the database enforces them, so 
 | BR-03 Skill info only after the tier code | `unlock_skill` checks a bcrypt hash and opens skill access for up to 2 hours; `lock_skill` closes it. The code is never stored. |
 | BR-04 Match style is internal | Stored only in `private`; read and set through tier-code functions. |
 | BR-06 / BR-07 Roles | Admin-only functions for roster and settings; staff functions for sessions and courts. No direct table writes for anyone. |
-| BR-07 limitation (co-organizer devices hold tiers) | **Removed.** The match engine will run on the server (phase 2), so tiers never reach a co-organizer's phone. |
+| BR-07 limitation (co-organizer devices hold tiers) | **Removed.** The match engine (`fill_court`, `private.engine_pick`) runs in the database, so tiers never reach a co-organizer's phone. |
 | BR-09 Fairness | Time present, waits, rest countdown, guests out of the balance, and the end-of-session carry formula are in the functions. |
 | BR-11 Data | Event log is append-only (a trigger blocks edits and deletes). |
 
@@ -71,6 +71,7 @@ The old app enforced the rules in the page. Here the database enforces them, so 
 | `set_tier_code`, `unlock_skill`, `lock_skill` | admin with skill permission | the tier code |
 | `get_skill`, `set_player_skill`, `get_match_style`, `set_match_style` | while unlocked | tiers, Flex, match style |
 | `start_session`, `join_session`, `add_guest`, `set_player_status`, `end_session` | staff | running a session |
+| `fill_court` | staff | the match engine: picks the players and sides for a court and starts the game; returns only the game id |
 | `start_game`, `finish_game`, `void_game` | staff | games on court |
 | `get_board` | anyone with the link | the player view |
 
@@ -81,4 +82,14 @@ singles, table tennis singles and doubles, padel, volleyball 6s, futsal 5-a-side
 size, score checks and the player board follow the format. The match engine (phase 2) is tuned for
 badminton doubles first; other formats need their own engine settings and a simulation before use.
 
-Still to add in phase 2 with the match engine: swap a player mid-game, undo, and late joiners starting level with the lowest games count.
+## Match engine
+
+`private.engine_pick` applies the v01.7 rules in the database. Who goes on: the first six in the
+queue (fewest games after carry-over and leveling, then longest wait); every four of them is scored
+for queue position, skipping someone with fewer games, players from the same last game, and level
+spread. How they split: all three splits are scored for even teams, repeat partners, C partners
+shared between the A and B groups (Flex first, up to half their games) and repeat opponents.
+Late joiners, guests and players back from Break/Out start level with the fewest games among those
+waiting (`games_offset`). `tests/match_engine_test.sql` simulates a 26-game session and checks the targets.
+
+Still to add: swap a player mid-game, and undo.
