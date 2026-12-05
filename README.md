@@ -49,6 +49,9 @@ then `npx supabase db push`.
    balance is rebuilt from what is kept. `--no-clean` imports everything as it is.
 4. Run `import-data/import.sql` once in the Supabase SQL editor. It refuses to run twice.
 
+To start fresh without past play, add `--roster-only`: players, tiers, Flex and settings come
+across; sessions, games, scores and the week-to-week balance don't.
+
 ### Notes
 
 - Supabase grants new `public` tables to the API roles by default. Every new table needs

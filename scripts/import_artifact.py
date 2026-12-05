@@ -20,6 +20,9 @@ What is imported:
 Games still on court in the export are skipped: they never finished.
 The script refuses to run against a group slug that already has players.
 
+--roster-only imports players, tiers, Flex and settings and nothing from past play:
+no sessions, games or scores, and every week-to-week balance starts at zero.
+
 Cleaning (on by default; --no-clean turns it off). A report goes to stderr.
   * games shorter than 3 minutes are wrong starts: dropped
   * games longer than 45 minutes were left running: dropped
@@ -189,7 +192,7 @@ def rebuild_balance(sessions, guests):
     return ledger
 
 
-def build_sql(state, owner_email, group_name, group_slug, skill, do_clean=True, report=None):
+def build_sql(state, owner_email, group_name, group_slug, skill, do_clean=True, report=None, roster_only=False):
     players = decode(state.get("players")) or []
     ledger = decode(state.get("ledger")) or {}
     results = decode(state.get("results")) or []
@@ -209,7 +212,14 @@ def build_sql(state, owner_email, group_name, group_slug, skill, do_clean=True, 
     sessions += sessions_from_orphan_results(results, covered)
     sessions.sort(key=lambda s: s["started"])
     report = report if report is not None else []
-    if do_clean:
+    if roster_only:
+        # Fresh start: roster, tiers, Flex and settings only. No sessions, games or scores,
+        # and every balance starts at zero, because the balance comes from past play.
+        report.append(f"roster only: skipped {len(sessions)} session(s) and "
+                      f"{sum(len(x['log']) for x in sessions)} game(s); balance starts at zero")
+        sessions = []
+        ledger = {}
+    elif do_clean:
         sessions = clean(sessions, report)
         guests = {str(p["id"]) for p in players if p.get("guest")}
         old = ledger
@@ -336,6 +346,8 @@ def main():
     ap.add_argument("--group-slug", required=True)
     ap.add_argument("--skill", help="tiers and Flex JSON (keep this file off GitHub)")
     ap.add_argument("--no-clean", action="store_true", help="import everything as it is")
+    ap.add_argument("--roster-only", action="store_true",
+                    help="players, tiers, Flex and settings only: no past sessions, games or balance")
     args = ap.parse_args()
     with open(args.state) as f:
         state = json.load(f)
@@ -345,7 +357,8 @@ def main():
             skill = json.load(f)
     report = []
     sys.stdout.write(build_sql(state, args.owner_email, args.group_name, args.group_slug, skill,
-                               do_clean=not args.no_clean, report=report))
+                               do_clean=not args.no_clean, report=report,
+                               roster_only=args.roster_only))
     for line in report:
         print("clean: " + line, file=sys.stderr)
 
