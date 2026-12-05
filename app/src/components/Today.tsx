@@ -1,9 +1,8 @@
 // Running a session (organizers and co-organizers, BR-07): start and end the session,
 // fill courts, finish games with an optional score, and Players today.
 //
-// Filling a court here uses a simple stand-in: fewest games first, then longest wait,
-// with sides mixed by queue order. Step 5 replaces it with the real match engine on the
-// server, which also applies the partner rules. Skill data never reaches this screen.
+// Fill asks the database's match engine (fill_court) to choose the players and sides,
+// so tiers and Flex never reach this screen or this phone (BR-07, BR-08).
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useBoardSignal } from '../lib/useBoardSignal'
@@ -16,8 +15,6 @@ type TodayPlayer = {
   status: Status
   leaves_at: string | null
   games_played: number
-  carry_bonus: number
-  waiting_since: string | null
   player: { name: string; is_guest: boolean }
 }
 
@@ -94,7 +91,7 @@ export function Today({ group }: { group: Group }) {
       const [sp, g, r] = await Promise.all([
         supabase
           .from('session_players')
-          .select('player_id, status, leaves_at, games_played, carry_bonus, waiting_since, player:players(name, is_guest)')
+          .select('player_id, status, leaves_at, games_played, player:players(name, is_guest)')
           .eq('session_id', s.id),
         supabase
           .from('games')
@@ -137,21 +134,15 @@ export function Today({ group }: { group: Group }) {
   const onCourt = new Set(games.flatMap((g) => g.game_players.filter((gp) => !gp.left_at).map((gp) => gp.player_id)))
   const perGame = format.players_per_side * 2
 
-  // Stand-in queue: playing, not on court, not leaving within 10 minutes; fewest games
-  // (after carry-over), then longest wait.
+  // How many are waiting: set to Play, not on court, not leaving within 10 minutes.
+  // Only used to enable Fill; the engine makes the actual choice.
   const soon = now + 10 * 60 * 1000
-  const queue = players
-    .filter((p) => p.status === 'play' && !onCourt.has(p.player_id) && !(p.leaves_at && new Date(p.leaves_at).getTime() < soon))
-    .sort((a, b) =>
-      a.games_played - a.carry_bonus - (b.games_played - b.carry_bonus) ||
-      new Date(a.waiting_since ?? 0).getTime() - new Date(b.waiting_since ?? 0).getTime())
+  const waiting = players.filter(
+    (p) => p.status === 'play' && !onCourt.has(p.player_id) && !(p.leaves_at && new Date(p.leaves_at).getTime() < soon),
+  ).length
 
   function fillCourt(court: number) {
-    const pick = queue.slice(0, perGame).map((p) => p.player_id)
-    // Mix sides by queue order: 1st and 4th vs 2nd and 3rd (for doubles).
-    const side1 = pick.filter((_, i) => i % 4 === 0 || i % 4 === 3)
-    const side2 = pick.filter((_, i) => i % 4 === 1 || i % 4 === 2)
-    act('start_game', { p_session: session!.id, p_court: court, p_side1: side1, p_side2: side2 })
+    act('fill_court', { p_session: session!.id, p_court: court })
   }
 
   const courts = Array.from({ length: session.court_count }, (_, i) => i + 1)
@@ -176,8 +167,8 @@ export function Today({ group }: { group: Group }) {
                 <div className="spread">
                   <strong>{venue} {c}</strong>
                   {!game && (
-                    <button type="button" disabled={busy || queue.length < perGame} onClick={() => fillCourt(c)}>
-                      {queue.length < perGame ? `Need ${perGame} waiting` : 'Fill'}
+                    <button type="button" disabled={busy || waiting < perGame} onClick={() => fillCourt(c)}>
+                      {waiting < perGame ? `Need ${perGame} waiting` : 'Fill'}
                     </button>
                   )}
                 </div>
