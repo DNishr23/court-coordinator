@@ -32,6 +32,9 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
   act: Act
   now: number
 }) {
+  // Court changes (edit, add, show closed) stay tucked away behind "Change courts"
+  // once the session is running, so the court cards stay simple.
+  const [manage, setManage] = useState(false)
   const [editing, setEditing] = useState<number | null>(null)
   const [showClosed, setShowClosed] = useState(false)
   const name = (c: SessionCourt) => c.label || `${venue} ${c.court_no}`
@@ -50,10 +53,12 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
               <div className="spread">
                 <span>
                   <strong>{name(c)}</strong>{' '}
-                  <button type="button" className="link" style={{ padding: '0 4px' }}
-                    onClick={() => setEditing(editing === c.court_no ? null : c.court_no)}>
-                    {editing === c.court_no ? 'Done' : 'Edit'}
-                  </button>
+                  {manage && (
+                    <button type="button" className="link" style={{ padding: '0 4px' }}
+                      onClick={() => setEditing(editing === c.court_no ? null : c.court_no)}>
+                      {editing === c.court_no ? 'Done' : 'Edit'}
+                    </button>
+                  )}
                 </span>
                 <CourtTag court={c} game={!!game} notOpen={notOpen} closed={closed(c)} now={now} />
               </div>
@@ -66,18 +71,27 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
                   </button>
                 </div>
               )}
-              {editing === c.court_no && <EditCourt sessionId={sessionId} court={c} hasGame={!!game} busy={busy} act={act} />}
+              {manage && editing === c.court_no && <EditCourt sessionId={sessionId} court={c} hasGame={!!game} busy={busy} act={act} />}
             </li>
           )
         })}
       </ul>
       <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-        <button type="button" className="secondary" disabled={busy || courts.length >= 12}
-          onClick={() => act('add_court', { p_session: sessionId })}>+ Add {venue.toLowerCase()} now</button>
-        {closedCount > 0 && (
-          <button type="button" className="link" onClick={() => setShowClosed((v) => !v)}>
-            {showClosed ? 'Hide closed' : `Show closed (${closedCount})`}
+        {!manage ? (
+          <button type="button" className="link" style={{ paddingLeft: 0 }} onClick={() => setManage(true)}>
+            Change {venue.toLowerCase()}s
           </button>
+        ) : (
+          <>
+            <button type="button" className="secondary" disabled={busy || courts.length >= 12}
+              onClick={() => act('add_court', { p_session: sessionId })}>+ Add {venue.toLowerCase()} now</button>
+            {closedCount > 0 && (
+              <button type="button" className="link" onClick={() => setShowClosed((v) => !v)}>
+                {showClosed ? 'Hide closed' : `Show closed (${closedCount})`}
+              </button>
+            )}
+            <button type="button" className="link" onClick={() => { setManage(false); setEditing(null); setShowClosed(false) }}>Done</button>
+          </>
         )}
       </div>
     </>
