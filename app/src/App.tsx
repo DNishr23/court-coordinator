@@ -42,6 +42,22 @@ function StaffHome({ session }: { session: Session }) {
   const [memberships, setMemberships] = useState<Membership[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
+  // Which group is open when you run more than one. Remembered on this device only.
+  const [chosen, setChosen] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('cc.group')
+    } catch {
+      return null
+    }
+  })
+  function choose(id: string) {
+    setChosen(id)
+    try {
+      localStorage.setItem('cc.group', id)
+    } catch {
+      /* private browsing: the choice just isn't remembered */
+    }
+  }
 
   // The groups this person helps run. Row-level security returns only their own.
   useEffect(() => {
@@ -60,6 +76,8 @@ function StaffHome({ session }: { session: Session }) {
     }
   }, [session.user.id, version])
 
+  const current = memberships?.find((m) => m.group.id === chosen) ?? memberships?.[0]
+
   // Signing out relocks skill data first, while the session can still call the database.
   async function signOut() {
     await Promise.all((memberships ?? []).map((m) => supabase.rpc('lock_skill', { p_group: m.group.id })))
@@ -75,7 +93,13 @@ function StaffHome({ session }: { session: Session }) {
       {error && <p className="error">{error}</p>}
       {memberships === null && !error && <p className="muted">Loading…</p>}
       {memberships?.length === 0 && <CreateGroup onCreated={() => setVersion((v) => v + 1)} />}
-      {memberships && memberships.length > 0 && <GroupHome membership={memberships[0]} />}
+      {memberships && memberships.length > 1 && (
+        <select aria-label="Group" style={{ marginTop: 12 }} value={current?.group.id}
+          onChange={(e) => choose(e.target.value)}>
+          {memberships.map((m) => <option key={m.group.id} value={m.group.id}>{m.group.name}</option>)}
+        </select>
+      )}
+      {current && <GroupHome key={current.group.id} membership={current} />}
     </>
   )
 }
