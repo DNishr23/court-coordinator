@@ -4,6 +4,7 @@
 // Never add skill information here.
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { useBoardSignal } from '../lib/useBoardSignal'
 
 type Board = {
   group: { name: string }
@@ -17,7 +18,6 @@ type Board = {
   fairness: { name: string; games: number; waited_min: number; partners: number; carry: number }[]
 }
 
-const REFRESH_SECONDS = 10
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 const side = (names: string[] | null) => (names ?? []).join(' & ')
@@ -30,11 +30,18 @@ export function Board({ code }: { code: string }) {
   const [state, setState] = useState<'loading' | 'ready' | 'not-found' | 'error'>('loading')
   const [now, setNow] = useState(() => Date.now())
 
-  // Read the board now and every few seconds. Live push updates come in a later step.
+  const [version, setVersion] = useState(0)
+  // Re-read whenever the database signals a change (and on a slow timer as a backup).
+  useBoardSignal(code, () => setVersion((v) => v + 1))
+  // A clock tick so on-court timers move between updates.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(t)
+  }, [])
+
   useEffect(() => {
     let current = true
-    async function load() {
-      const { data, error } = await supabase.rpc('get_board', { p_join_code: code })
+    supabase.rpc('get_board', { p_join_code: code }).then(({ data, error }) => {
       if (!current) return
       if (error) setState('error')
       else if (!data) setState('not-found')
@@ -43,17 +50,11 @@ export function Board({ code }: { code: string }) {
         setState('ready')
       }
       setNow(Date.now())
-    }
-    load()
-    const timer = setInterval(load, REFRESH_SECONDS * 1000)
-    const onVisible = () => document.visibilityState === 'visible' && load()
-    document.addEventListener('visibilitychange', onVisible)
+    })
     return () => {
       current = false
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [code])
+  }, [code, version])
 
   if (state === 'loading') return <p className="muted">Loading…</p>
   if (state === 'not-found') return <p>This link doesn't match a group. Ask your organizer for the current link.</p>
@@ -150,7 +151,6 @@ export function Board({ code }: { code: string }) {
         </section>
       )}
 
-      <p className="muted" style={{ marginTop: 16, fontSize: '0.85rem' }}>Updates every {REFRESH_SECONDS} seconds.</p>
     </>
   )
 }

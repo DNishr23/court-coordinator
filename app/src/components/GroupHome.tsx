@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Membership } from '../lib/types'
 import { roleLabel } from '../lib/types'
 import { Roster } from './Roster'
+import { Today } from './Today'
 
 export function GroupHome({ membership }: { membership: Membership }) {
   const { group, role } = membership
@@ -31,6 +32,7 @@ export function GroupHome({ membership }: { membership: Membership }) {
           <button type="button" className="secondary" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
         </div>
       </section>
+      <Today group={group} />
       <Roster groupId={group.id} role={role} />
     </>
   )
