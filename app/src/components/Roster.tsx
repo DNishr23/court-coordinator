@@ -76,10 +76,10 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
       {players.length === 0 && <p className="muted">No players yet.</p>}
       <ul className="list">
         {players.map((p) => (
-          <li key={p.id}>
-            <span className={p.active ? '' : 'inactive'}>{p.name}</span>
+          <li key={p.id} className="roster-row">
+            <span className={p.active ? 'name' : 'name inactive'}>{p.name}</span>
             {showSkill && (
-              <span className="row" style={{ gap: 4 }}>
+              <span className="chips">
                 {(['A', 'B', 'C'] as const).map((t) => (
                   <button key={t} type="button" className={skill.tiers[p.id] === t ? 'chip on' : 'chip'}
                     aria-pressed={skill.tiers[p.id] === t}
@@ -91,7 +91,7 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
               </span>
             )}
             {canEdit && (
-              <button type="button" className="link" onClick={() => toggle(p)}>
+              <button type="button" className="link action" onClick={() => toggle(p)}>
                 {p.active ? 'Set inactive' : 'Set active'}
               </button>
             )}

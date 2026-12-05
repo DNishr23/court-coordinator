@@ -56,3 +56,23 @@ table.table th:not(:first-child), table.table td:not(:first-child) { text-align:
 button.faint { background: none; border: none; color: var(--muted); opacity: 0.35; font-size: 1.4rem; line-height: 1; padding: 4px 12px; }
 button.chip { padding: 2px 8px; font-size: 0.8rem; border-radius: 6px; background: transparent; color: var(--muted); border: 1px solid var(--border); }
 button.chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+/* Roster rows: name | tier chips | action. Fixed-width columns keep every row lined up. */
+ul.list li.roster-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 7.5rem;
+  grid-template-areas: 'name chips action';
+  gap: 12px;
+  align-items: center;
+}
+li.roster-row .name { grid-area: name; overflow-wrap: anywhere; }
+li.roster-row .chips { grid-area: chips; display: flex; gap: 4px; }
+li.roster-row .action { grid-area: action; justify-self: end; white-space: nowrap; }
+/* Narrow phones: chips drop under the name. */
+@media (max-width: 420px) {
+  ul.list li.roster-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name action' 'chips chips';
+    row-gap: 6px;
+  }
+}
