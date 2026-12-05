@@ -6,8 +6,9 @@ import { Roster } from './Roster'
 import { Today } from './Today'
 import { SkillProvider } from '../lib/skill'
 import { PrivatePanel } from './PrivatePanel'
+import { People } from './People'
 
-export function GroupHome({ membership }: { membership: Membership }) {
+export function GroupHome({ membership, isOwner, onGroupChanged }: { membership: Membership; isOwner: boolean; onGroupChanged: () => void }) {
   const { group, role } = membership
   const [copied, setCopied] = useState(false)
   // Players open this link with no login. The board itself arrives in step 3.
@@ -36,6 +37,7 @@ export function GroupHome({ membership }: { membership: Membership }) {
       </section>
       <Today group={group} />
       <Roster groupId={group.id} role={role} />
+      <People groupId={group.id} isOwner={isOwner} archived={!!group.archived_at} onArchiveChanged={onGroupChanged} />
       <PrivatePanel />
     </SkillProvider>
   )

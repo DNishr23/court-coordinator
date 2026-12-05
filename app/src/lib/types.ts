@@ -16,6 +16,7 @@ export type Group = {
   join_code: string
   format_code: string
   owner_id: string
+  archived_at: string | null
 }
 
 // One row per group the signed-in person helps run.

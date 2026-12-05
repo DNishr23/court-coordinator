@@ -64,7 +64,7 @@ function StaffHome({ session }: { session: Session }) {
     let current = true
     supabase
       .from('group_members')
-      .select('role, can_unlock_skill, group:groups(id, name, slug, join_code, format_code, owner_id)')
+      .select('role, can_unlock_skill, group:groups(id, name, slug, join_code, format_code, owner_id, archived_at)')
       .eq('user_id', session.user.id)
       .then(({ data, error }) => {
         if (!current) return
@@ -76,7 +76,11 @@ function StaffHome({ session }: { session: Session }) {
     }
   }, [session.user.id, version])
 
-  const current = memberships?.find((m) => m.group.id === chosen) ?? memberships?.[0]
+  const [showArchived, setShowArchived] = useState(false)
+  // Archived groups (e.g. a practice group) stay out of the list unless asked for.
+  const listed = (memberships ?? []).filter((m) => showArchived || !m.group.archived_at)
+  const current = listed.find((m) => m.group.id === chosen) ?? listed[0] ?? memberships?.[0]
+  const archivedCount = (memberships ?? []).filter((m) => m.group.archived_at).length
 
   // Signing out relocks skill data first, while the session can still call the database.
   async function signOut() {
@@ -93,13 +97,23 @@ function StaffHome({ session }: { session: Session }) {
       {error && <p className="error">{error}</p>}
       {memberships === null && !error && <p className="muted">Loading…</p>}
       {memberships?.length === 0 && <CreateGroup onCreated={() => setVersion((v) => v + 1)} />}
-      {memberships && memberships.length > 1 && (
+      {listed.length > 1 && (
         <select aria-label="Group" style={{ marginTop: 12 }} value={current?.group.id}
           onChange={(e) => choose(e.target.value)}>
-          {memberships.map((m) => <option key={m.group.id} value={m.group.id}>{m.group.name}</option>)}
+          {listed.map((m) => (
+            <option key={m.group.id} value={m.group.id}>{m.group.name}{m.group.archived_at ? ' (archived)' : ''}</option>
+          ))}
         </select>
       )}
-      {current && <GroupHome key={current.group.id} membership={current} />}
+      {archivedCount > 0 && (
+        <button type="button" className="link" style={{ paddingLeft: 0 }} onClick={() => setShowArchived((v) => !v)}>
+          {showArchived ? 'Hide archived groups' : `Show archived groups (${archivedCount})`}
+        </button>
+      )}
+      {current && (
+        <GroupHome key={current.group.id} membership={current} isOwner={current.group.owner_id === session.user.id}
+          onGroupChanged={() => setVersion((v) => v + 1)} />
+      )}
     </>
   )
 }

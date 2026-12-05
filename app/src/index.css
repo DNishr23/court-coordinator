@@ -76,3 +76,30 @@ li.roster-row .action { grid-area: action; justify-self: end; white-space: nowra
     row-gap: 6px;
   }
 }
+
+/* Session screens */
+.label { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
+.note { font-size: 0.8rem; color: var(--muted); }
+.tag { display: inline-block; font-size: 0.75rem; padding: 2px 8px; border-radius: 99px; background: #fff4dd; color: #8a5a00; border: 1px solid #f1d9a6; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { .tag { background: #3a2e14; color: #f3cf86; border-color: #5c4a22; } }
+label.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 0.95rem; margin: 0; }
+label.check input { width: auto; }
+ul.list li.court-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+li.court-row .court-name { padding: 6px 8px; }
+li.court-row input[type='time'] { width: auto; padding: 6px 8px; }
+@media (max-width: 420px) { ul.list li.court-row { grid-template-columns: 1fr; } }
+.edit-court { margin-top: 8px; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; }
+button.plain { background: none; border: none; padding: 0; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+button.plain.inactive { color: var(--muted); }
+.score-row { gap: 6px; }
+.score-row input { width: 48px; padding: 8px 6px; text-align: center; }
+.score-row button { white-space: nowrap; }
+/* Players today: name | status | leaves at | swap, one line each (two on narrow phones). */
+ul.list li.today-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+li.today-row select { width: auto; padding: 6px 8px; }
+li.today-row input[type='time'] { width: auto; padding: 6px 8px; }
+li.today-row .swap { display: flex; }
+@media (max-width: 420px) {
+  ul.list li.today-row { grid-template-columns: 1fr auto; row-gap: 6px; }
+  li.today-row .who { grid-column: 1 / -1; }
+}

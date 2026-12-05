@@ -48,6 +48,20 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
     reload()
   }
 
+  const [renaming, setRenaming] = useState<number | null>(null)
+  const [newName, setNewName] = useState('')
+
+  async function rename(p: Player) {
+    const name = newName.trim()
+    if (!name || name === p.name) return setRenaming(null)
+    const { error } = await supabase.rpc('update_player', { p_player: p.id, p_name: name, p_active: null })
+    if (error) setError(error.code === '23505' ? `${name} is already on the roster.` : error.message)
+    else {
+      setRenaming(null)
+      reload()
+    }
+  }
+
   async function toggle(p: Player) {
     setError(null)
     const { error } = await supabase.rpc('update_player', { p_player: p.id, p_name: null, p_active: !p.active })
@@ -77,7 +91,19 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
       <ul className="list">
         {players.map((p) => (
           <li key={p.id} className="roster-row">
-            <span className={p.active ? 'name' : 'name inactive'}>{p.name}</span>
+            {renaming === p.id ? (
+              <form className="name row" style={{ gap: 4 }} onSubmit={(e) => { e.preventDefault(); rename(p) }}>
+                <input aria-label={`New name for ${p.name}`} value={newName} maxLength={40} autoFocus
+                  onChange={(e) => setNewName(e.target.value)} style={{ padding: '4px 8px' }} />
+                <button type="submit" style={{ padding: '4px 10px' }}>Save</button>
+                <button type="button" className="link" onClick={() => setRenaming(null)}>Cancel</button>
+              </form>
+            ) : canEdit ? (
+              <button type="button" className={p.active ? 'name plain' : 'name plain inactive'} title="Rename"
+                onClick={() => { setRenaming(p.id); setNewName(p.name) }}>{p.name}</button>
+            ) : (
+              <span className={p.active ? 'name' : 'name inactive'}>{p.name}</span>
+            )}
             {showSkill && (
               <span className="chips">
                 {(['A', 'B', 'C'] as const).map((t) => (

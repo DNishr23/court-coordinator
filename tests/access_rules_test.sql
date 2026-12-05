@@ -95,6 +95,8 @@ select pg_temp.check(pg_temp.fails($$select private.log_event((select v::uuid fr
 select pg_temp.check(not public.unlock_skill((select v::uuid from t where k = 'group'), 'tier-code-123'),
   'co-organizer cannot unlock tiers');
 insert into t values ('session', public.start_session((select v::uuid from t where k = 'group')));
+-- Fill by hand in these checks (automatic refill has its own tests).
+select public.set_auto_fill((select v::bigint from t where k = 'session'), false);
 select pg_temp.check((select count(*) from public.session_players) = 11, 'all 11 active players join the session');
 select pg_temp.check((select court_count from public.sessions) = 2, 'session gets 2 courts');
 select pg_temp.check((select format_code from public.sessions) = 'badminton-doubles', 'session records its format');
@@ -176,7 +178,8 @@ reset role;
 insert into t select 'code', join_code from public.groups where slug = 'test-doubles';
 set role anon;
 insert into t select 'board', public.get_board((select v from t where k = 'code'))::text;
-select pg_temp.check((select v::jsonb -> 'courts' from t where k = 'board') = '[]'::jsonb, 'board shows courts');
+select pg_temp.check(jsonb_array_length((select v::jsonb -> 'courts' from t where k = 'board')) = 2
+  and (select v::jsonb -> 'courts' -> 0 -> 'sides' from t where k = 'board') = 'null'::jsonb, 'board shows both courts, empty');
 select pg_temp.check(jsonb_array_length((select v::jsonb -> 'fairness' from t where k = 'board')) = 11,
   'board fairness table lists the 11 players');
 select pg_temp.check(jsonb_array_length((select v::jsonb -> 'recent_results' from t where k = 'board')) = 1,

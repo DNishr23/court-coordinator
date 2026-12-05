@@ -1,12 +1,15 @@
 // Running a session (organizers and co-organizers, BR-07): start and end the session,
-// fill courts, finish games with an optional score, and Players today.
+// courts with their own times, finishing games, and Players today.
 //
-// Fill asks the database's match engine (fill_court) to choose the players and sides,
-// so tiers and Flex never reach this screen or this phone (BR-07, BR-08).
-import { useEffect, useState } from 'react'
+// Courts are filled by the database's match engine (fill_open_courts / fill_court), so
+// tiers and Flex never reach this screen or this phone (BR-07, BR-08).
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useBoardSignal } from '../lib/useBoardSignal'
 import type { Format, Group } from '../lib/types'
+import { atTime, clock, hhmm } from '../lib/time'
+import { StartSession } from './StartSession'
+import { Courts, type CourtGame, type SessionCourt } from './Courts'
 
 type Status = 'play' | 'rest1' | 'rest2' | 'break' | 'out'
 
@@ -18,36 +21,23 @@ type TodayPlayer = {
   player: { name: string; is_guest: boolean }
 }
 
-type CourtGame = {
-  id: number
-  court_no: number
-  started_at: string
-  game_players: { player_id: number; side: number; slot: number; left_at: string | null }[]
-}
-
-type LiveSession = { id: number; court_count: number; started_at: string; planned_end_at: string | null }
+type LiveSession = { id: number; started_at: string; planned_end_at: string | null; auto_fill: boolean }
 
 type RosterPlayer = { id: number; name: string }
 
+type FinishedGame = { id: number; court_no: number; ended_at: string }
+
 const statusLabel: Record<Status, string> = { play: 'Play', rest1: 'Rest 1', rest2: 'Rest 2', break: 'Break', out: 'Out' }
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
-// "21:30" today -> ISO time; if that time already passed today, it means tomorrow.
-function todayAt(hhmm: string) {
-  const [h, m] = hhmm.split(':').map(Number)
-  const d = new Date()
-  d.setHours(h, m, 0, 0)
-  if (d.getTime() < Date.now() - 60 * 60 * 1000) d.setDate(d.getDate() + 1)
-  return d.toISOString()
-}
 
 export function Today({ group }: { group: Group }) {
   const [format, setFormat] = useState<Format | null>(null)
   const [session, setSession] = useState<LiveSession | null | undefined>(undefined)
+  const [courts, setCourts] = useState<SessionCourt[]>([])
   const [players, setPlayers] = useState<TodayPlayer[]>([])
   const [games, setGames] = useState<CourtGame[]>([])
   const [roster, setRoster] = useState<RosterPlayer[]>([])
+  const [lastFinished, setLastFinished] = useState<FinishedGame | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)
@@ -55,9 +45,9 @@ export function Today({ group }: { group: Group }) {
   const reload = () => setVersion((v) => v + 1)
 
   useBoardSignal(group.join_code, reload)
-  // Clock for timers and "leaving soon"; also refreshed on every re-read.
+  // Clock for timers, opening/closing times and "leaving soon".
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30000)
+    const t = setInterval(() => setNow(Date.now()), 20000)
     return () => clearInterval(t)
   }, [])
 
@@ -70,13 +60,13 @@ export function Today({ group }: { group: Group }) {
       .then(({ data }) => setFormat(data))
   }, [group.format_code])
 
-  // Read today's state: the live session, who's here, and the games on court.
+  // Read today's state: the live session, its courts, who's here, and the games on court.
   useEffect(() => {
     let current = true
     async function load() {
       const { data: s, error: e1 } = await supabase
         .from('sessions')
-        .select('id, court_count, started_at, planned_end_at')
+        .select('id, started_at, planned_end_at, auto_fill')
         .eq('group_id', group.id)
         .eq('status', 'live')
         .maybeSingle()
@@ -86,9 +76,11 @@ export function Today({ group }: { group: Group }) {
       if (!s) {
         setPlayers([])
         setGames([])
+        setCourts([])
         return
       }
-      const [sp, g, r] = await Promise.all([
+      const [c, sp, g, r, f] = await Promise.all([
+        supabase.from('session_courts').select('court_no, label, opens_at, closes_at, closing_after_game').eq('session_id', s.id).order('court_no'),
         supabase
           .from('session_players')
           .select('player_id, status, leaves_at, games_played, player:players(name, is_guest)')
@@ -100,14 +92,18 @@ export function Today({ group }: { group: Group }) {
           .eq('status', 'on_court')
           .order('court_no'),
         supabase.from('players').select('id, name').eq('group_id', group.id).eq('active', true).eq('is_guest', false).order('name'),
+        supabase.from('games').select('id, court_no, ended_at').eq('session_id', s.id).eq('status', 'finished')
+          .order('ended_at', { ascending: false }).limit(1).maybeSingle(),
       ])
       if (!current) return
       setNow(Date.now())
-      const err = sp.error ?? g.error ?? r.error
+      const err = c.error ?? sp.error ?? g.error ?? r.error
       if (err) return setError(err.message)
+      setCourts(c.data ?? [])
       setPlayers((sp.data ?? []) as unknown as TodayPlayer[])
       setGames((g.data ?? []) as CourtGame[])
       setRoster(r.data ?? [])
+      setLastFinished(f.data ?? null)
     }
     load()
     return () => {
@@ -125,27 +121,47 @@ export function Today({ group }: { group: Group }) {
     reload()
   }
 
-  if (session === undefined || !format) return <section className="card"><p className="muted">Loading today…</p></section>
-
-  if (!session) return <StartSession group={group} busy={busy} onStart={(end) => act('start_session', { p_group: group.id, p_planned_end_at: end })} error={error} />
-
-  const venue = capital(format.venue_word)
-  const nameOf = (id: number) => players.find((p) => p.player_id === id)?.player.name ?? '?'
   const onCourt = new Set(games.flatMap((g) => g.game_players.filter((gp) => !gp.left_at).map((gp) => gp.player_id)))
-  const perGame = format.players_per_side * 2
-
-  // How many are waiting: set to Play, not on court, not leaving within 10 minutes.
-  // Only used to enable Fill; the engine makes the actual choice.
   const soon = now + 10 * 60 * 1000
   const waiting = players.filter(
     (p) => p.status === 'play' && !onCourt.has(p.player_id) && !(p.leaves_at && new Date(p.leaves_at).getTime() < soon),
   ).length
+  const perGame = (format?.players_per_side ?? 2) * 2
 
-  function fillCourt(court: number) {
-    act('fill_court', { p_session: session!.id, p_court: court })
-  }
+  // When a court opens on schedule, fill it. The database decides whether there's a court
+  // ready and enough time; asking when nothing is ready simply starts no game.
+  const lastAsk = useRef(0)
+  useEffect(() => {
+    if (!session?.auto_fill || busy || waiting < perGame) return
+    const ready = courts.some((c) =>
+      new Date(c.opens_at).getTime() <= now && !c.closing_after_game &&
+      (!c.closes_at || new Date(c.closes_at).getTime() > now) && !games.some((g) => g.court_no === c.court_no))
+    if (!ready || now - lastAsk.current < 60000) return
+    lastAsk.current = now
+    supabase.rpc('fill_open_courts', { p_session: session.id }).then(({ data }) => { if (data) reload() })
+  }, [now, courts, games, session, waiting, perGame, busy])
 
-  const courts = Array.from({ length: session.court_count }, (_, i) => i + 1)
+  if (session === undefined || !format) return <section className="card"><p className="muted">Loading today…</p></section>
+
+  const venue = capital(format.venue_word)
+
+  if (!session)
+    return (
+      <StartSession group={group} venue={venue} busy={busy} error={error}
+        onStart={async ({ p_planned_end_at, p_courts, autoFill }) => {
+          setBusy(true)
+          setError(null)
+          const { data, error } = await supabase.rpc('start_session', { p_group: group.id, p_planned_end_at, p_courts })
+          if (!error && data) {
+            await supabase.rpc('set_auto_fill', { p_session: data, p_on: autoFill })
+          }
+          setBusy(false)
+          if (error) setError(error.message)
+          reload()
+        }} />
+    )
+
+  const nameOf = (id: number) => players.find((p) => p.player_id === id)?.player.name ?? '?'
   const notHere = roster.filter((r) => !players.some((p) => p.player_id === r.id))
 
   return (
@@ -154,29 +170,25 @@ export function Today({ group }: { group: Group }) {
         <div className="spread">
           <h2>Today</h2>
           <span className="muted">
-            Started {clock(session.started_at)}
-            {session.planned_end_at && <> · ends {clock(session.planned_end_at)}</>}
+            {clock(session.started_at)}{session.planned_end_at && <> – {clock(session.planned_end_at)}</>}
           </span>
         </div>
+        <label className="check" style={{ marginBottom: 8 }}>
+          <input type="checkbox" checked={session.auto_fill} disabled={busy}
+            onChange={(e) => act('set_auto_fill', { p_session: session.id, p_on: e.target.checked })} />
+          Fill {format.venue_word}s automatically
+        </label>
         {error && <p className="error">{error}</p>}
-        <ul className="list">
-          {courts.map((c) => {
-            const game = games.find((g) => g.court_no === c)
-            return (
-              <li key={c} style={{ display: 'block' }}>
-                <div className="spread">
-                  <strong>{venue} {c}</strong>
-                  {!game && (
-                    <button type="button" disabled={busy || waiting < perGame} onClick={() => fillCourt(c)}>
-                      {waiting < perGame ? `Need ${perGame} waiting` : 'Fill'}
-                    </button>
-                  )}
-                </div>
-                {game && <GameRow key={game.id} game={game} nameOf={nameOf} busy={busy} act={act} now={now} />}
-              </li>
-            )
-          })}
-        </ul>
+        <Courts sessionId={session.id} courts={courts} games={games} venue={venue} nameOf={nameOf}
+          waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} />
+        {lastFinished && now - new Date(lastFinished.ended_at).getTime() < 15 * 60 * 1000 && (
+          <p className="note" style={{ marginTop: 10 }}>
+            Last game finished: {courts.find((c) => c.court_no === lastFinished.court_no)?.label || `${venue} ${lastFinished.court_no}`} at {clock(lastFinished.ended_at)}.{' '}
+            <button type="button" className="link" disabled={busy} style={{ padding: 0 }}
+              onClick={() => act('undo_finish', { p_game: lastFinished.id })}>Undo</button>
+            {' '}(puts that game back on and cancels any game started after it on that {format.venue_word})
+          </p>
+        )}
       </section>
 
       <section className="card">
@@ -185,40 +197,27 @@ export function Today({ group }: { group: Group }) {
           {players
             .slice()
             .sort((a, b) => a.player.name.localeCompare(b.player.name))
-            .map((p) => (
-              <li key={p.player_id} style={{ display: 'block' }}>
-                <div className="spread">
-                  <span>
+            .map((p) => {
+              const game = games.find((g) => g.game_players.some((gp) => gp.player_id === p.player_id && !gp.left_at))
+              return (
+                <li key={p.player_id} className="today-row">
+                  <span className="who">
                     {p.player.name}
                     {p.player.is_guest && <span className="muted"> (guest)</span>}
-                    <span className="muted"> · {p.games_played} games{onCourt.has(p.player_id) ? ' · on ' + format.venue_word : ''}</span>
+                    <span className="muted"> · {p.games_played}{game ? ' · on ' + format.venue_word : ''}</span>
+                    {game && <> <SwapOut gameId={game.id} playerId={p.player_id} busy={busy} act={act} /></>}
                   </span>
-                </div>
-                <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
-                  {(Object.keys(statusLabel) as Status[]).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className={p.status === s ? '' : 'secondary'}
-                      style={{ padding: '4px 10px', fontSize: '0.85rem' }}
-                      disabled={busy || p.status === s}
-                      onClick={() => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: s, p_leaves_at: p.leaves_at })}
-                    >
-                      {statusLabel[s]}
-                    </button>
-                  ))}
-                  <input
-                    type="time"
-                    aria-label={`${p.player.name} leaves at`}
-                    title="Leaves at"
-                    style={{ width: 'auto', padding: '4px 8px' }}
-                    value={p.leaves_at ? new Date(p.leaves_at).toTimeString().slice(0, 5) : ''}
-                    onChange={(e) => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: p.status, p_leaves_at: e.target.value ? todayAt(e.target.value) : null })}
-                  />
-                </div>
-              </li>
-            ))}
+                  <select aria-label={`${p.player.name} status`} value={p.status} disabled={busy}
+                    onChange={(e) => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: e.target.value, p_leaves_at: p.leaves_at })}>
+                    {(Object.keys(statusLabel) as Status[]).map((st) => <option key={st} value={st}>{statusLabel[st]}</option>)}
+                  </select>
+                  <input type="time" aria-label={`${p.player.name} leaves at`} title="Leaves at" value={hhmm(p.leaves_at)}
+                    onChange={(e) => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: p.status, p_leaves_at: e.target.value ? atTime(e.target.value, new Date(session.started_at)) : null })} />
+                </li>
+              )
+            })}
         </ul>
+        <p className="note" style={{ marginTop: 6 }}>Number = games today. Leaves at: no new game after that time.</p>
         <AddToToday sessionId={session.id} notHere={notHere} busy={busy} act={act} />
       </section>
 
@@ -229,50 +228,19 @@ export function Today({ group }: { group: Group }) {
   )
 }
 
-function StartSession({ group, busy, onStart, error }: { group: Group; busy: boolean; onStart: (end: string | null) => void; error: string | null }) {
-  const [end, setEnd] = useState('')
+// Swap a player off mid-game (BR-09 item 6): the next in line takes their place. Kept here
+// in Players today, not on the court cards (organizer instruction, BR-07).
+function SwapOut({ gameId, playerId, busy, act }: { gameId: number; playerId: number; busy: boolean; act: (fn: string, args: Record<string, unknown>) => void }) {
+  const [open, setOpen] = useState(false)
+  if (!open) return <button type="button" className="link" style={{ padding: 0 }} onClick={() => setOpen(true)}>Swap</button>
   return (
-    <section className="card">
-      <h2>Today</h2>
-      <p className="muted">No session running. Starting one adds every active player on the roster to today's list.</p>
-      <label htmlFor="end">Ends at (optional)</label>
-      <input id="end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} style={{ width: 'auto' }} />
-      {error && <p className="error" style={{ marginTop: 12 }}>{error}</p>}
-      <div style={{ marginTop: 16 }}>
-        <button type="button" disabled={busy} onClick={() => onStart(end ? todayAt(end) : null)}>
-          Start session for {group.name}
-        </button>
-      </div>
-    </section>
-  )
-}
-
-function GameRow({ game, nameOf, busy, act, now }: {
-  game: CourtGame
-  now: number
-  nameOf: (id: number) => string
-  busy: boolean
-  act: (fn: string, args: Record<string, unknown>) => void
-}) {
-  const [a, setA] = useState('')
-  const [b, setB] = useState('')
-  const side = (n: number) =>
-    game.game_players.filter((gp) => gp.side === n && !gp.left_at).sort((x, y) => x.slot - y.slot).map((gp) => nameOf(gp.player_id)).join(' & ')
-  const mins = Math.max(0, Math.floor((now - new Date(game.started_at).getTime()) / 60000))
-  const sets = a !== '' && b !== '' ? [[Number(a), Number(b)]] : null
-
-  return (
-    <div style={{ marginTop: 6 }}>
-      <p style={{ margin: '0 0 6px' }}>
-        {side(1)} <span className="muted">vs</span> {side(2)} <span className="muted">· {mins} min</span>
-      </p>
-      <div className="row">
-        <input type="number" min={0} max={99} inputMode="numeric" aria-label="Score, first side" placeholder="–" value={a} onChange={(e) => setA(e.target.value)} style={{ width: 64 }} />
-        <input type="number" min={0} max={99} inputMode="numeric" aria-label="Score, second side" placeholder="–" value={b} onChange={(e) => setB(e.target.value)} style={{ width: 64 }} />
-        <button type="button" disabled={busy} onClick={() => act('finish_game', { p_game: game.id, p_sets: sets })}>Game finished</button>
-        <button type="button" className="link" disabled={busy} onClick={() => act('void_game', { p_game: game.id })}>Cancel</button>
-      </div>
-    </div>
+    <span className="row swap" style={{ gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+      <button type="button" className="secondary" disabled={busy}
+        onClick={() => { act('swap_player', { p_game: gameId, p_out: playerId, p_in: null, p_then: 'out' }); setOpen(false) }}>Leaving today</button>
+      <button type="button" className="secondary" disabled={busy}
+        onClick={() => { act('swap_player', { p_game: gameId, p_out: playerId, p_in: null, p_then: 'rest1' }); setOpen(false) }}>Sits out next game</button>
+      <button type="button" className="link" onClick={() => setOpen(false)}>Cancel</button>
+    </span>
   )
 }
 

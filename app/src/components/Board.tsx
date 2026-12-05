@@ -10,7 +10,15 @@ type Board = {
   group: { name: string }
   format: { name: string; sport: string; venue_word: string; players_per_side: number }
   session: { live: boolean; started_at: string; planned_end_at: string | null; court_count: number } | null
-  courts: { court: number; started_at: string; sides: string[][] }[]
+  courts: {
+    court: number
+    label: string | null
+    opens_at: string
+    closes_at: string | null
+    closing: boolean
+    started_at: string | null
+    sides: string[][] | null
+  }[]
   next_up: string[]
   resting: { name: string; status: 'rest1' | 'rest2' | 'break' }[]
   leaving: { name: string; leaves_at: string }[]
@@ -77,18 +85,29 @@ export function Board({ code }: { code: string }) {
       {live && (
         <section className="card">
           <h2>On {board.format.venue_word}</h2>
-          {board.courts.length === 0 && <p className="muted">Nobody on {board.format.venue_word} right now.</p>}
+          {board.courts.length === 0 && <p className="muted">No {board.format.venue_word}s open right now.</p>}
           <ul className="list">
-            {board.courts.map((c) => (
-              <li key={c.court}>
-                <span>
-                  <strong>{venue} {c.court}</strong>
-                  <br />
-                  {side(c.sides[0])} <span className="muted">vs</span> {side(c.sides[1])}
-                </span>
-                <span className="muted">{minutesSince(c.started_at, now)} min</span>
-              </li>
-            ))}
+            {board.courts.map((c) => {
+              const name = c.label || `${venue} ${c.court}`
+              const opensLater = new Date(c.opens_at).getTime() > now
+              return (
+                <li key={c.court}>
+                  <span>
+                    <strong>{name}</strong>
+                    <br />
+                    {c.sides ? (
+                      <>{side(c.sides[0])} <span className="muted">vs</span> {side(c.sides[1])}</>
+                    ) : (
+                      <span className="muted">{opensLater ? `Opens ${clock(c.opens_at)}` : 'Free'}</span>
+                    )}
+                  </span>
+                  <span className="muted" style={{ textAlign: 'right' }}>
+                    {c.started_at && <>{minutesSince(c.started_at, now)} min<br /></>}
+                    {c.closing ? 'Last game' : c.closes_at && !opensLater ? `Until ${clock(c.closes_at)}` : ''}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         </section>
       )}

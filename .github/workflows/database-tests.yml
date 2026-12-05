@@ -23,5 +23,7 @@ jobs:
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v5
+      - name: Check UPDATE/DELETE statements have WHERE clauses
+        run: python3 tests/check_where.py
       - name: Apply migrations and run all database tests
         run: tests/run.sh

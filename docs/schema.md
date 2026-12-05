@@ -42,6 +42,7 @@ erDiagram
 | `sessions` | one per session | one live session per group at a time; keeps the format it was played in |
 | `session_players` | player per session | Players today status, Leaves at, time present, time waited, games, carry bonus |
 | `games` | one per game | court, start/end; one game per court at a time |
+| `session_courts` | court per session | each court's own opening and closing time, optional label ("Court 5"), and a close-after-this-game flag |
 | `game_scores` | set and side per game | points; one set for badminton, best of 3 or 5 for table tennis, sets for tennis |
 | `game_players` | player per game | side 1/2 and slot; a swap closes a row with `left_at` and adds one |
 | `private.player_skill` | one per player | tier A/B/C and Flex |
@@ -71,6 +72,9 @@ The old app enforced the rules in the page. Here the database enforces them, so 
 | `set_tier_code`, `unlock_skill`, `lock_skill` | admin with skill permission | the tier code |
 | `get_skill`, `set_player_skill`, `get_match_style`, `set_match_style` | while unlocked | tiers, Flex, match style |
 | `start_session`, `join_session`, `add_guest`, `set_player_status`, `end_session` | staff | running a session |
+| `fill_open_courts`, `add_court`, `set_court`, `close_court`, `set_auto_fill` | staff | courts with their own times: fill every open court, add, move or rename a court, close it after the game or now, automatic refill on/off |
+| `undo_finish`, `swap_player` | staff | undo the latest Game finished (15 min); swap a player mid-game (next in line comes on, no credit for the partial game) |
+| `list_members`, `set_member`, `set_group_archived` | staff / owner | who runs the group; the owner adds or removes people by email and archives groups |
 | `fill_court` | staff | the match engine: picks the players and sides for a court and starts the game; returns only the game id |
 | `start_game`, `finish_game`, `void_game` | staff | games on court |
 | `get_board` | anyone with the link | the player view |
