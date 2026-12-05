@@ -49,3 +49,7 @@ ul.list li { display: flex; justify-content: space-between; align-items: center;
 ul.list li:first-child { border-top: none; }
 .inactive { color: var(--muted); text-decoration: line-through; }
 code.link { display: block; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; font-size: 0.85rem; }
+table.table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+table.table th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+table.table td { padding: 6px 4px; border-bottom: 1px solid var(--border); }
+table.table th:not(:first-child), table.table td:not(:first-child) { text-align: right; }

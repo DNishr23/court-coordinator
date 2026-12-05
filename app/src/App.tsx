@@ -7,8 +7,24 @@ import type { Membership } from './lib/types'
 import { SignIn } from './components/SignIn'
 import { CreateGroup } from './components/CreateGroup'
 import { GroupHome } from './components/GroupHome'
+import { Board } from './components/Board'
+
+// A link with ?g=<code> is the players' board: no sign-in, read-only.
+const boardCode = new URLSearchParams(window.location.search).get('g')
 
 export default function App() {
+  if (boardCode) {
+    return (
+      <main>
+        <h1>Court Coordinator</h1>
+        <Board code={boardCode} />
+      </main>
+    )
+  }
+  return <StaffApp />
+}
+
+function StaffApp() {
   const { session, loading } = useAuth()
 
   return (
