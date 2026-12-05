@@ -1,0 +1,84 @@
+# Database design
+
+Postgres on Supabase. Three layers:
+
+| Schema | Holds | Who reads it |
+|---|---|---|
+| `public` | Operational data: groups, staff, roster, sessions, games, queue state, balance | Staff of that group (row-level security). Players get none of it directly. |
+| `private` | Tiers, Flex, match style, tier-code hash, unlocks, raw event log | Nobody through the API. Only the functions below and the pipeline's service role. |
+| `analytics` (phase 3) | dbt models built from the event log and the tables | The Power BI report |
+
+## Tables
+
+```mermaid
+erDiagram
+  formats ||--o{ groups : "sport + format"
+  formats ||--o{ sessions : "format used that day"
+  groups ||--o{ group_members : "staff"
+  groups ||--|| group_settings : ""
+  groups ||--o{ players : "roster + guests"
+  groups ||--o{ sessions : ""
+  players ||--o| player_balance : "week-to-week carry"
+  sessions ||--o{ session_players : "who came, queue state"
+  players ||--o{ session_players : ""
+  sessions ||--o{ games : ""
+  games ||--|{ game_players : "players per side, from the format"
+  games ||--o{ game_scores : "points per set and side"
+  players ||--o{ game_players : ""
+  players ||--o| player_skill : "PRIVATE tier + Flex"
+  groups ||--|| group_style : "PRIVATE match style, tier-code hash"
+  sessions ||--|| session_style : "PRIVATE match style"
+  groups ||--o{ event_log : "PRIVATE append-only"
+```
+
+| Table | Grain | Notes |
+|---|---|---|
+| `formats` | one per sport format | players per side, venue word (court, table, field), sets, winning score, game-length limits. A new sport is a new row. |
+| `groups` | one per group | `join_code` is the player link; no player accounts; `format_code` is the group's sport |
+| `group_members` | staff member per group | `admin` or `co_organizer`; `can_unlock_skill` is separate from admin (BR-02) |
+| `group_settings` | one per group | courts, hold time, scoring, default end time |
+| `players` | one per person, guests too | guests have `guest_date`; `legacy_id` links to the old app |
+| `player_balance` | one per roster player | sessions, games, carry credit (-3 to 3) |
+| `sessions` | one per session | one live session per group at a time; keeps the format it was played in |
+| `session_players` | player per session | Players today status, Leaves at, time present, time waited, games, carry bonus |
+| `games` | one per game | court, start/end; one game per court at a time |
+| `game_scores` | set and side per game | points; one set for badminton, best of 3 or 5 for table tennis, sets for tennis |
+| `game_players` | player per game | side 1/2 and slot; a swap closes a row with `left_at` and adds one |
+| `private.player_skill` | one per player | tier A/B/C and Flex |
+| `private.event_log` | one per change | append-only; the source for the pipeline |
+
+## How the business rules are enforced
+
+The old app enforced the rules in the page. Here the database enforces them, so a bug in the app cannot leak skill data.
+
+| Rule | Enforcement |
+|---|---|
+| BR-01 Tiers never visible to players | Players have no table access. `get_board(join_code)` returns names, courts, queue, scores and the fairness table only. A test checks the board for skill keys. |
+| BR-02 Admin alone shows no skill info | Skill functions check a live tier-code unlock, not the admin role. An admin without `can_unlock_skill` is refused even with the right code. |
+| BR-03 Skill info only after the tier code | `unlock_skill` checks a bcrypt hash and opens skill access for up to 2 hours; `lock_skill` closes it. The code is never stored. |
+| BR-04 Match style is internal | Stored only in `private`; read and set through tier-code functions. |
+| BR-06 / BR-07 Roles | Admin-only functions for roster and settings; staff functions for sessions and courts. No direct table writes for anyone. |
+| BR-07 limitation (co-organizer devices hold tiers) | **Removed.** The match engine will run on the server (phase 2), so tiers never reach a co-organizer's phone. |
+| BR-09 Fairness | Time present, waits, rest countdown, guests out of the balance, and the end-of-session carry formula are in the functions. |
+| BR-11 Data | Event log is append-only (a trigger blocks edits and deletes). |
+
+## Functions (the app's API)
+
+| Function | Who | Does |
+|---|---|---|
+| `create_group`, `set_member` | signed-in user, owner | set up a group and staff |
+| `update_settings`, `set_group_format`, `add_player`, `update_player` | admin | roster, settings, sport |
+| `set_tier_code`, `unlock_skill`, `lock_skill` | admin with skill permission | the tier code |
+| `get_skill`, `set_player_skill`, `get_match_style`, `set_match_style` | while unlocked | tiers, Flex, match style |
+| `start_session`, `join_session`, `add_guest`, `set_player_status`, `end_session` | staff | running a session |
+| `start_game`, `finish_game`, `void_game` | staff | games on court |
+| `get_board` | anyone with the link | the player view |
+
+## Other sports
+
+Formats included: badminton doubles and singles, pickleball doubles and singles, tennis doubles and
+singles, table tennis singles and doubles, padel, volleyball 6s, futsal 5-a-side. Court counts, line-up
+size, score checks and the player board follow the format. The match engine (phase 2) is tuned for
+badminton doubles first; other formats need their own engine settings and a simulation before use.
+
+Still to add in phase 2 with the match engine: swap a player mid-game, undo, and late joiners starting level with the lowest games count.

@@ -1,0 +1,9 @@
+# Exports from the old app and skill data never go to GitHub
+import-data/
+*.skill.json
+skill.json
+import.sql
+.env
+.env.*
+node_modules/
+supabase/.temp/
