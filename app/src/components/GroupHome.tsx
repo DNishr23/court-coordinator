@@ -4,6 +4,8 @@ import type { Membership } from '../lib/types'
 import { roleLabel } from '../lib/types'
 import { Roster } from './Roster'
 import { Today } from './Today'
+import { SkillProvider } from '../lib/skill'
+import { PrivatePanel } from './PrivatePanel'
 
 export function GroupHome({ membership }: { membership: Membership }) {
   const { group, role } = membership
@@ -22,7 +24,7 @@ export function GroupHome({ membership }: { membership: Membership }) {
   }
 
   return (
-    <>
+    <SkillProvider groupId={group.id}>
       <section className="card">
         <h2>{group.name}</h2>
         <p className="muted">You're the {roleLabel[role].toLowerCase()}.</p>
@@ -34,6 +36,7 @@ export function GroupHome({ membership }: { membership: Membership }) {
       </section>
       <Today group={group} />
       <Roster groupId={group.id} role={role} />
-    </>
+      <PrivatePanel />
+    </SkillProvider>
   )
 }

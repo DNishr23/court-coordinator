@@ -29,12 +29,7 @@ function StaffApp() {
 
   return (
     <main>
-      <div className="spread">
-        <h1>Court Coordinator</h1>
-        {session && (
-          <button type="button" className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
-        )}
-      </div>
+      <h1>Court Coordinator</h1>
       {loading && <p className="muted">Loading…</p>}
       {!loading && !session && <SignIn />}
       {/* key: a different person signing in starts with a fresh screen */}
@@ -65,9 +60,18 @@ function StaffHome({ session }: { session: Session }) {
     }
   }, [session.user.id, version])
 
+  // Signing out relocks skill data first, while the session can still call the database.
+  async function signOut() {
+    await Promise.all((memberships ?? []).map((m) => supabase.rpc('lock_skill', { p_group: m.group.id })))
+    await supabase.auth.signOut()
+  }
+
   return (
     <>
-      <p className="muted">{session.user.email}</p>
+      <div className="spread">
+        <p className="muted" style={{ margin: 0 }}>{session.user.email}</p>
+        <button type="button" className="link" onClick={signOut}>Sign out</button>
+      </div>
       {error && <p className="error">{error}</p>}
       {memberships === null && !error && <p className="muted">Loading…</p>}
       {memberships?.length === 0 && <CreateGroup onCreated={() => setVersion((v) => v + 1)} />}

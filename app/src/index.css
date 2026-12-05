@@ -53,3 +53,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 table.table th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 4px; border-bottom: 1px solid var(--border); }
 table.table td { padding: 6px 4px; border-bottom: 1px solid var(--border); }
 table.table th:not(:first-child), table.table td:not(:first-child) { text-align: right; }
+button.faint { background: none; border: none; color: var(--muted); opacity: 0.35; font-size: 1.4rem; line-height: 1; padding: 4px 12px; }
+button.chip { padding: 2px 8px; font-size: 0.8rem; border-radius: 6px; background: transparent; color: var(--muted); border: 1px solid var(--border); }
+button.chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }

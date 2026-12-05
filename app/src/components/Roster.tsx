@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import type { Player, Role } from '../lib/types'
+import { useSkill, type Tier } from '../lib/useSkill'
 
 export function Roster({ groupId, role }: { groupId: string; role: Role }) {
   const [players, setPlayers] = useState<Player[]>([])
@@ -11,6 +12,8 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0) // bump to re-read the list after a change
   const canEdit = role === 'admin'
+  const skill = useSkill()
+  const showSkill = canEdit && skill.unlocked
   const reload = () => setVersion((v) => v + 1)
 
   useEffect(() => {
@@ -53,6 +56,13 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
   }
 
   const activeCount = players.filter((p) => p.active).length
+  const active = players.filter((p) => p.active)
+  const count = (t: Tier) => active.filter((p) => (skill.tiers[p.id] ?? 'B') === t).length
+  const flexCount = active.filter((p) => skill.flex[p.id]).length
+
+  async function setSkill(p: Player, tier: Tier, isFlex: boolean) {
+    setError(await skill.setSkill(p.id, tier, isFlex))
+  }
 
   return (
     <section className="card">
@@ -60,11 +70,26 @@ export function Roster({ groupId, role }: { groupId: string; role: Role }) {
         <h2>Players</h2>
         <span className="muted">{activeCount} active of {players.length}</span>
       </div>
+      {showSkill && (
+        <p className="muted">A {count('A')} · B {count('B')} · C {count('C')} · Flex {flexCount} <span>(players with no tier count as B)</span></p>
+      )}
       {players.length === 0 && <p className="muted">No players yet.</p>}
       <ul className="list">
         {players.map((p) => (
           <li key={p.id}>
             <span className={p.active ? '' : 'inactive'}>{p.name}</span>
+            {showSkill && (
+              <span className="row" style={{ gap: 4 }}>
+                {(['A', 'B', 'C'] as const).map((t) => (
+                  <button key={t} type="button" className={skill.tiers[p.id] === t ? 'chip on' : 'chip'}
+                    aria-pressed={skill.tiers[p.id] === t}
+                    onClick={() => setSkill(p, t, !!skill.flex[p.id])}>{t}</button>
+                ))}
+                <button type="button" className={skill.flex[p.id] ? 'chip on' : 'chip'} aria-pressed={!!skill.flex[p.id]}
+                  title="Happy to partner anyone"
+                  onClick={() => setSkill(p, skill.tiers[p.id] ?? 'B', !skill.flex[p.id])}>Flex</button>
+              </span>
+            )}
             {canEdit && (
               <button type="button" className="link" onClick={() => toggle(p)}>
                 {p.active ? 'Set inactive' : 'Set active'}

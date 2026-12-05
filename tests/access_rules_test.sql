@@ -213,4 +213,29 @@ select pg_temp.check((select count(*) from private.event_log) >= 20, 'every chan
 select pg_temp.check(not exists (select 1 from private.event_log where event_type = 'skill_changed' and session_id is not null),
   'skill changes are logged outside sessions');
 
+\echo '--- Tier-code status reveals no skill data'
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', false);
+set role authenticated;
+select pg_temp.check(public.skill_status((select v::uuid from t where k = 'group')) = '{"can_unlock": false}'::jsonb,
+  'co-organizer is told only that they cannot unlock');
+reset role;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', false);
+set role authenticated;
+select pg_temp.check(public.skill_status((select v::uuid from t where k = 'group')) = '{"can_unlock": false}'::jsonb,
+  'admin without tier permission is told the same');
+reset role;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', false);
+set role authenticated;
+select public.lock_skill((select v::uuid from t where k = 'group'));
+select pg_temp.check((public.skill_status((select v::uuid from t where k = 'group')) ->> 'code_set')::boolean
+  and public.skill_status((select v::uuid from t where k = 'group')) ->> 'unlocked_until' is null,
+  'owner sees a code is set and tiers are locked');
+select pg_temp.check(public.skill_status((select v::uuid from t where k = 'group'))::text !~* 'tier-code|"tier"|"flex"|"mode"',
+  'status carries no code, tiers, Flex or match style');
+reset role;
+set role anon;
+select pg_temp.check(pg_temp.fails($$select public.skill_status((select v::uuid from t where k='group'))$$),
+  'players cannot call it');
+reset role;
+
 \echo 'ALL ACCESS-RULE TESTS PASSED'
