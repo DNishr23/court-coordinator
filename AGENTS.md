@@ -69,6 +69,9 @@ against the visibility matrix.
 - **New functions:** after creating them, re-run the `revoke`/`grant` block at the end of
   `20261203000300_functions.sql` in the new migration (functions are executable by everyone
   by default). Only `get_board` is granted to `anon`.
+- **Every UPDATE and DELETE needs a WHERE clause**, even on scratch tables. Supabase rejects
+  them otherwise ("DELETE requires a WHERE clause"), including inside functions the app calls.
+  The local tests don't catch this, so check by eye.
 - **The event log is append-only.** Never update or delete rows; add a new event type to its
   check constraint instead.
 - **Sports are data, not code.** Sport-specific values (players per side, sets, scores, game
