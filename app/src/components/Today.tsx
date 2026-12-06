@@ -10,6 +10,7 @@ import type { Format, Group } from '../lib/types'
 import { atTime, clock, hhmm } from '../lib/time'
 import { StartSession } from './StartSession'
 import { Courts, type CourtGame, type SessionCourt } from './Courts'
+import { RoundsPanel } from './RoundsPanel'
 
 type Status = 'play' | 'rest1' | 'rest2' | 'break' | 'out'
 
@@ -21,7 +22,14 @@ type TodayPlayer = {
   player: { name: string; is_guest: boolean }
 }
 
-type LiveSession = { id: number; started_at: string; planned_end_at: string | null; auto_fill: boolean }
+type LiveSession = {
+  id: number
+  started_at: string
+  planned_end_at: string | null
+  auto_fill: boolean
+  plan_mode: 'live' | 'rounds'
+  round_minutes: number
+}
 
 type RosterPlayer = { id: number; name: string }
 
@@ -66,7 +74,7 @@ export function Today({ group }: { group: Group }) {
     async function load() {
       const { data: s, error: e1 } = await supabase
         .from('sessions')
-        .select('id, started_at, planned_end_at, auto_fill')
+        .select('id, started_at, planned_end_at, auto_fill, plan_mode, round_minutes')
         .eq('group_id', group.id)
         .eq('status', 'live')
         .maybeSingle()
@@ -148,12 +156,19 @@ export function Today({ group }: { group: Group }) {
   if (!session)
     return (
       <StartSession group={group} venue={venue} busy={busy} error={error}
-        onStart={async ({ p_planned_end_at, p_courts, autoFill }) => {
+        onStart={async ({ p_planned_end_at, p_courts, autoFill, plan }) => {
           setBusy(true)
           setError(null)
           const { data, error } = await supabase.rpc('start_session', { p_group: group.id, p_planned_end_at, p_courts })
           if (!error && data) {
-            await supabase.rpc('set_auto_fill', { p_session: data, p_on: autoFill })
+            if (plan.rounds) {
+              const r = await supabase.rpc('set_plan_mode', {
+                p_session: data, p_mode: 'rounds', p_round_minutes: plan.minutes, p_auto_extend: plan.autoExtend,
+              })
+              if (r.error) setError(r.error.message)
+            } else {
+              await supabase.rpc('set_auto_fill', { p_session: data, p_on: autoFill })
+            }
           }
           setBusy(false)
           if (error) setError(error.message)
@@ -173,14 +188,27 @@ export function Today({ group }: { group: Group }) {
             {clock(session.started_at)}{session.planned_end_at && <> – {clock(session.planned_end_at)}</>}
           </span>
         </div>
-        <label className="check" style={{ marginBottom: 8 }}>
-          <input type="checkbox" checked={session.auto_fill} disabled={busy}
-            onChange={(e) => act('set_auto_fill', { p_session: session.id, p_on: e.target.checked })} />
-          Fill {format.venue_word}s automatically
-        </label>
+        {session.plan_mode === 'live' ? (
+          <div className="spread" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
+            <label className="check">
+              <input type="checkbox" checked={session.auto_fill} disabled={busy}
+                onChange={(e) => act('set_auto_fill', { p_session: session.id, p_on: e.target.checked })} />
+              Fill {format.venue_word}s automatically
+            </label>
+            <button type="button" className="link" disabled={busy}
+              onClick={() => act('set_plan_mode', { p_session: session.id, p_mode: 'rounds' })}>Switch to planned rounds</button>
+          </div>
+        ) : (
+          <p className="muted" style={{ marginBottom: 4 }}>Planned rounds · about {session.round_minutes} min each</p>
+        )}
         {error && <p className="error">{error}</p>}
         <Courts sessionId={session.id} courts={courts} games={games} venue={venue} nameOf={nameOf}
-          waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} />
+          waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} rounds={session.plan_mode === 'rounds'} />
+        {session.plan_mode === 'rounds' && (
+          <RoundsPanel sessionId={session.id} courts={courts} venue={venue} nameOf={nameOf}
+            present={players.filter((p) => p.status !== 'out').map((p) => p.player_id)}
+            gamesOnCourt={games.length} busy={busy} act={act} now={now} version={version} />
+        )}
         {lastFinished && now - new Date(lastFinished.ended_at).getTime() < 15 * 60 * 1000 && (
           <p className="note" style={{ marginTop: 10 }}>
             Last game finished: {courts.find((c) => c.court_no === lastFinished.court_no)?.label || `${venue} ${lastFinished.court_no}`} at {clock(lastFinished.ended_at)}.{' '}

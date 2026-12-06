@@ -20,7 +20,7 @@ export type CourtGame = {
 
 type Act = (fn: string, args: Record<string, unknown>) => void
 
-export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGame, busy, act, now }: {
+export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGame, busy, act, now, rounds = false }: {
   sessionId: number
   courts: SessionCourt[]
   games: CourtGame[]
@@ -31,6 +31,7 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
   busy: boolean
   act: Act
   now: number
+  rounds?: boolean // planned rounds: courts fill by round, not one at a time
 }) {
   // Court changes (edit, add, show closed) stay tucked away behind "Change courts"
   // once the session is running, so the court cards stay simple.
@@ -63,7 +64,7 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
                 <CourtTag court={c} game={!!game} notOpen={notOpen} closed={closed(c)} now={now} />
               </div>
               {game && <GameRow key={game.id} game={game} nameOf={nameOf} busy={busy} act={act} now={now} />}
-              {!game && !notOpen && !closed(c) && !c.closing_after_game && (
+              {!rounds && !game && !notOpen && !closed(c) && !c.closing_after_game && (
                 <div className="row" style={{ marginTop: 6 }}>
                   <button type="button" className="secondary" disabled={busy || waiting < perGame}
                     onClick={() => act('fill_court', { p_session: sessionId, p_court: c.court_no })}>

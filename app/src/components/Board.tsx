@@ -24,6 +24,11 @@ type Board = {
   leaving: { name: string; leaves_at: string }[]
   recent_results: { ended_at: string; sets: [number, number][] | null; sides: string[][] }[]
   fairness: { name: string; games: number; waited_min: number; partners: number; carry: number }[]
+  plan: {
+    current_round: number | null
+    total_rounds: number | null
+    next: { round: number; start: string; games: { court: number; label: string | null; sides: string[][] }[]; sitting: string[] | null }[]
+  } | null
 }
 
 
@@ -109,6 +114,33 @@ export function Board({ code }: { code: string }) {
               )
             })}
           </ul>
+        </section>
+      )}
+
+      {live && board.plan && (
+        <section className="card">
+          <h2>Planned rounds</h2>
+          <p className="muted">
+            {board.plan.current_round ? `Round ${board.plan.current_round}` : 'Round 1 next'}
+            {board.plan.total_rounds ? ` of ${board.plan.total_rounds}` : ''}
+            {board.plan.next[0] && <> · next round about {clock(board.plan.next[0].start)}</>}
+          </p>
+          {board.plan.next.map((r) => (
+            <div key={r.round} style={{ marginTop: 10 }}>
+              <strong>Round {r.round}</strong>
+              <ul className="list">
+                {r.games.map((g) => (
+                  <li key={g.court}>
+                    <span>
+                      <span className="muted">{g.label || `${venue} ${g.court}`}: </span>
+                      {side(g.sides[0])} <span className="muted">vs</span> {side(g.sides[1])}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {r.sitting && r.sitting.length > 0 && <p className="note">Sitting out: {r.sitting.join(', ')}</p>}
+            </div>
+          ))}
         </section>
       )}
 

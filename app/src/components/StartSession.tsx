@@ -34,12 +34,15 @@ export function StartSession({ group, venue, busy, error, onStart }: {
   venue: string
   busy: boolean
   error: string | null
-  onStart: (args: { p_planned_end_at: string; p_courts: object[]; autoFill: boolean }) => void
+  onStart: (args: { p_planned_end_at: string; p_courts: object[]; autoFill: boolean; plan: { rounds: boolean; minutes: number; autoExtend: boolean } }) => void
 }) {
   const [from, setFrom] = useState(quarterNow)
   const [to, setTo] = useState('')
   const [courts, setCourts] = useState<CourtPlan[]>([])
   const [autoFill, setAutoFill] = useState(true)
+  const [rounds, setRounds] = useState(false)
+  const [minutes, setMinutes] = useState(8)
+  const [autoExtend, setAutoExtend] = useState(true)
   const [active, setActive] = useState<number | null>(null)
 
   // Defaults from the group's settings: usual number of courts and end time.
@@ -67,9 +70,27 @@ export function StartSession({ group, venue, busy, error, onStart }: {
     setCourts((cs) => cs.map((c) => (c.custom ? c : { ...c, from: start, to: end })))
   }
   const plan = summary(courts, from, to)
+
   // Same-day sessions: every time must be after the one before it.
   const valid = from && to && toMin(to) > toMin(from) && courts.length > 0 &&
     courts.every((c) => c.from && c.to && toMin(c.to) > toMin(c.from))
+
+  // How many rounds fit: step through the session a round at a time, counting a round
+  // whenever at least one court is open for all of it.
+  const roundsFit = (() => {
+    if (!valid) return 0
+    let n = 0
+    for (let t = toMin(from); t + minutes <= toMin(to); ) {
+      const open = courts.some((c) => toMin(c.from) <= t && t + minutes <= toMin(c.to))
+      if (open) { n++; t += minutes } else {
+        const later = courts.map((c) => toMin(c.from)).filter((m) => m > t).sort((a, b) => a - b)[0]
+        if (later === undefined) break
+        t = later
+      }
+    }
+    return n
+  })()
+
 
   function start() {
     const base = new Date(atTime(from))
@@ -79,6 +100,7 @@ export function StartSession({ group, venue, busy, error, onStart }: {
       p_planned_end_at: at(to),
       p_courts: courts.map((c) => ({ opens_at: atTime(c.from, new Date(base.getTime() - 60000)), closes_at: at(c.to), label: c.label || null })),
       autoFill,
+      plan: { rounds, minutes, autoExtend },
     })
   }
 
@@ -123,11 +145,32 @@ export function StartSession({ group, venue, busy, error, onStart }: {
       <div>
       </div>
 
-      <div className="label">Refill</div>
-      <label className="check">
-        <input type="checkbox" checked={autoFill} onChange={(e) => setAutoFill(e.target.checked)} />
-        Fill {venue.toLowerCase()}s automatically when a game finishes or a {venue.toLowerCase()} opens
-      </label>
+      <div className="label">Plan</div>
+      <div className="seg">
+        <button type="button" className={!rounds ? 'on' : ''} onClick={() => setRounds(false)}>Live</button>
+        <button type="button" className={rounds ? 'on' : ''} onClick={() => setRounds(true)}>Planned rounds</button>
+      </div>
+      {!rounds ? (
+        <label className="check" style={{ marginTop: 8 }}>
+          <input type="checkbox" checked={autoFill} onChange={(e) => setAutoFill(e.target.checked)} />
+          Fill {venue.toLowerCase()}s automatically when a game finishes or a {venue.toLowerCase()} opens
+        </label>
+      ) : (
+        <>
+          <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+            <span className="note">Round length</span>
+            <select aria-label="Round length" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} style={{ width: 'auto' }}>
+              {[6, 7, 8, 9, 10, 12, 15].map((m) => <option key={m} value={m}>{m} min</option>)}
+            </select>
+            <span className="note">{valid ? `${roundsFit} rounds fit ${from}–${to} with these ${venue.toLowerCase()} times` : ''}</span>
+          </div>
+          <label className="check" style={{ marginTop: 8 }}>
+            <input type="checkbox" checked={autoExtend} onChange={(e) => setAutoExtend(e.target.checked)} />
+            Keep planning until {venue.toLowerCase()}s close
+          </label>
+          <p className="note" style={{ marginTop: 6 }}>Each round starts on every open {venue.toLowerCase()} together and follows the {venue.toLowerCase()} times.</p>
+        </>
+      )}
 
       {error && <p className="error" style={{ marginTop: 12 }}>{error}</p>}
       <div style={{ marginTop: 16 }}>
