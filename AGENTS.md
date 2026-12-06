@@ -34,10 +34,12 @@ The group stays friendly because nobody sees skill labels. Every change must kee
 1. **Skill information is never visible to players.** Skill information = tiers (A/B/C), the
    Flex group, team strength, ratings, tier suggestions, match style (Balanced/Competitive),
    win/loss and win rates, partnership win rates, and anything that lets someone work these out
-   (an ordering, colour, label or export column).
+   (an ordering, colour, label or export column). This covers Copy to chat, CSV exports and the
+   3D view too: in 3D, shirt colour marks the side of the net only.
 2. **Admin access alone shows no skill information.** Skill data needs the separate tier code
    (`unlock_skill`), which expires. Never make the admin role imply skill access.
-3. **Players never log in and never read tables.** They get `get_board(join_code)` only.
+3. **Players never log in and never read tables.** They get `get_board(join_code)` and
+   `get_stats(join_code)` only (operational data, no win/loss).
    Never add skill data, Players today controls, swaps or guests management to the board.
 4. **Co-organizers run courts, not the roster.** No roster, settings, tier or code changes.
 5. **Fairness:** fewest games first, then longest wait; no repeat foursomes; rest, break and

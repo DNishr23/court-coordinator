@@ -34,12 +34,13 @@ export function StartSession({ group, venue, busy, error, onStart }: {
   venue: string
   busy: boolean
   error: string | null
-  onStart: (args: { p_planned_end_at: string; p_courts: object[]; autoFill: boolean; plan: { rounds: boolean; minutes: number; autoExtend: boolean } }) => void
+  onStart: (args: { p_planned_end_at: string; p_courts: object[]; autoFill: boolean; wait: number; plan: { rounds: boolean; minutes: number; autoExtend: boolean } }) => void
 }) {
   const [from, setFrom] = useState(quarterNow)
   const [to, setTo] = useState('')
   const [courts, setCourts] = useState<CourtPlan[]>([])
   const [autoFill, setAutoFill] = useState(true)
+  const [wait, setWait] = useState(0)
   const [rounds, setRounds] = useState(false)
   const [minutes, setMinutes] = useState(8)
   const [autoExtend, setAutoExtend] = useState(true)
@@ -100,6 +101,7 @@ export function StartSession({ group, venue, busy, error, onStart }: {
       p_planned_end_at: at(to),
       p_courts: courts.map((c) => ({ opens_at: atTime(c.from, new Date(base.getTime() - 60000)), closes_at: at(c.to), label: c.label || null })),
       autoFill,
+      wait,
       plan: { rounds, minutes, autoExtend },
     })
   }
@@ -151,10 +153,15 @@ export function StartSession({ group, venue, busy, error, onStart }: {
         <button type="button" className={rounds ? 'on' : ''} onClick={() => setRounds(true)}>Planned rounds</button>
       </div>
       {!rounds ? (
-        <label className="check" style={{ marginTop: 8 }}>
-          <input type="checkbox" checked={autoFill} onChange={(e) => setAutoFill(e.target.checked)} />
-          Fill {venue.toLowerCase()}s automatically when a game finishes or a {venue.toLowerCase()} opens
-        </label>
+        <>
+          <label className="check" style={{ marginTop: 8 }}>
+            <input type="checkbox" checked={autoFill} onChange={(e) => setAutoFill(e.target.checked)} />
+            Fill {venue.toLowerCase()}s automatically when a game finishes or a {venue.toLowerCase()} opens
+          </label>
+          {autoFill && courts.length > 1 && (
+            <WaitChoice venue={venue} value={wait} onChange={setWait} />
+          )}
+        </>
       ) : (
         <>
           <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
@@ -177,5 +184,22 @@ export function StartSession({ group, venue, busy, error, onStart }: {
         <button type="button" disabled={busy || !valid} onClick={start}>Start session</button>
       </div>
     </section>
+  )
+}
+
+// When a court frees up: refill straight away (default, BR-09 item 9) or wait for the
+// other court so both refill together, for at most 5, 10 or 15 minutes.
+export function WaitChoice({ venue, value, onChange, disabled }: { venue: string; value: number; onChange: (m: number) => void; disabled?: boolean }) {
+  return (
+    <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+      <span className="note">When a {venue.toLowerCase()} frees up</span>
+      <select aria-label={`When a ${venue.toLowerCase()} frees up`} value={value} disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))} style={{ width: 'auto' }}>
+        <option value={0}>Refill straight away</option>
+        <option value={5}>Wait for the other {venue.toLowerCase()}, up to 5 min</option>
+        <option value={10}>Wait for the other {venue.toLowerCase()}, up to 10 min</option>
+        <option value={15}>Wait for the other {venue.toLowerCase()}, up to 15 min</option>
+      </select>
+    </div>
   )
 }

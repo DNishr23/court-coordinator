@@ -8,7 +8,8 @@ import { supabase } from '../lib/supabase'
 import { useBoardSignal } from '../lib/useBoardSignal'
 import type { Format, Group } from '../lib/types'
 import { atTime, clock, hhmm } from '../lib/time'
-import { StartSession } from './StartSession'
+import { StartSession, WaitChoice } from './StartSession'
+import { CopyToChat } from './CopyToChat'
 import { Courts, type CourtGame, type SessionCourt } from './Courts'
 import { RoundsPanel } from './RoundsPanel'
 
@@ -29,6 +30,7 @@ type LiveSession = {
   auto_fill: boolean
   plan_mode: 'live' | 'rounds'
   round_minutes: number
+  wait_minutes: number
 }
 
 type RosterPlayer = { id: number; name: string }
@@ -46,6 +48,7 @@ export function Today({ group }: { group: Group }) {
   const [games, setGames] = useState<CourtGame[]>([])
   const [roster, setRoster] = useState<RosterPlayer[]>([])
   const [lastFinished, setLastFinished] = useState<FinishedGame | null>(null)
+  const [waits, setWaits] = useState<Record<number, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)
@@ -58,6 +61,13 @@ export function Today({ group }: { group: Group }) {
     const t = setInterval(() => setNow(Date.now()), 20000)
     return () => clearInterval(t)
   }, [])
+  // When a court's wait runs out, check straight away rather than at the next tick.
+  useEffect(() => {
+    const times = Object.values(waits).map((w) => new Date(w).getTime() - Date.now()).filter((ms) => ms > 0)
+    if (!times.length) return
+    const t = setTimeout(() => setNow(Date.now()), Math.min(...times) + 1500)
+    return () => clearTimeout(t)
+  }, [waits])
 
   useEffect(() => {
     supabase
@@ -74,7 +84,7 @@ export function Today({ group }: { group: Group }) {
     async function load() {
       const { data: s, error: e1 } = await supabase
         .from('sessions')
-        .select('id, started_at, planned_end_at, auto_fill, plan_mode, round_minutes')
+        .select('id, started_at, planned_end_at, auto_fill, plan_mode, round_minutes, wait_minutes')
         .eq('group_id', group.id)
         .eq('status', 'live')
         .maybeSingle()
@@ -87,7 +97,7 @@ export function Today({ group }: { group: Group }) {
         setCourts([])
         return
       }
-      const [c, sp, g, r, f] = await Promise.all([
+      const [c, sp, g, r, f, w] = await Promise.all([
         supabase.from('session_courts').select('court_no, label, opens_at, closes_at, closing_after_game').eq('session_id', s.id).order('court_no'),
         supabase
           .from('session_players')
@@ -102,6 +112,9 @@ export function Today({ group }: { group: Group }) {
         supabase.from('players').select('id, name').eq('group_id', group.id).eq('active', true).eq('is_guest', false).order('name'),
         supabase.from('games').select('id, court_no, ended_at').eq('session_id', s.id).eq('status', 'finished')
           .order('ended_at', { ascending: false }).limit(1).maybeSingle(),
+        s.wait_minutes > 0 && s.plan_mode === 'live'
+          ? supabase.rpc('court_waits', { p_session: s.id })
+          : Promise.resolve({ data: [] as { court_no: number; wait_until: string }[] }),
       ])
       if (!current) return
       setNow(Date.now())
@@ -112,6 +125,7 @@ export function Today({ group }: { group: Group }) {
       setGames((g.data ?? []) as CourtGame[])
       setRoster(r.data ?? [])
       setLastFinished(f.data ?? null)
+      setWaits(Object.fromEntries(((w.data ?? []) as { court_no: number; wait_until: string }[]).map((x) => [x.court_no, x.wait_until])))
     }
     load()
     return () => {
@@ -141,13 +155,15 @@ export function Today({ group }: { group: Group }) {
   const lastAsk = useRef(0)
   useEffect(() => {
     if (!session?.auto_fill || busy || waiting < perGame) return
+    // A court waiting for the other court counts as ready once its wait has run out.
     const ready = courts.some((c) =>
       new Date(c.opens_at).getTime() <= now && !c.closing_after_game &&
-      (!c.closes_at || new Date(c.closes_at).getTime() > now) && !games.some((g) => g.court_no === c.court_no))
-    if (!ready || now - lastAsk.current < 60000) return
+      (!c.closes_at || new Date(c.closes_at).getTime() > now) && !games.some((g) => g.court_no === c.court_no) &&
+      !(waits[c.court_no] && new Date(waits[c.court_no]).getTime() > now))
+    if (!ready || now - lastAsk.current < 30000) return
     lastAsk.current = now
     supabase.rpc('fill_open_courts', { p_session: session.id }).then(({ data }) => { if (data) reload() })
-  }, [now, courts, games, session, waiting, perGame, busy])
+  }, [now, courts, games, session, waiting, perGame, busy, waits])
 
   if (session === undefined || !format) return <section className="card"><p className="muted">Loading today…</p></section>
 
@@ -156,7 +172,7 @@ export function Today({ group }: { group: Group }) {
   if (!session)
     return (
       <StartSession group={group} venue={venue} busy={busy} error={error}
-        onStart={async ({ p_planned_end_at, p_courts, autoFill, plan }) => {
+        onStart={async ({ p_planned_end_at, p_courts, autoFill, wait, plan }) => {
           setBusy(true)
           setError(null)
           const { data, error } = await supabase.rpc('start_session', { p_group: group.id, p_planned_end_at, p_courts })
@@ -167,6 +183,7 @@ export function Today({ group }: { group: Group }) {
               })
               if (r.error) setError(r.error.message)
             } else {
+              if (autoFill && wait > 0) await supabase.rpc('set_wait', { p_session: data, p_minutes: wait })
               await supabase.rpc('set_auto_fill', { p_session: data, p_on: autoFill })
             }
           }
@@ -198,17 +215,23 @@ export function Today({ group }: { group: Group }) {
             <button type="button" className="link" disabled={busy}
               onClick={() => act('set_plan_mode', { p_session: session.id, p_mode: 'rounds' })}>Switch to planned rounds</button>
           </div>
-        ) : (
+        ) : null}
+        {session.plan_mode === 'live' && session.auto_fill && courts.length > 1 && (
+          <WaitChoice venue={venue} value={session.wait_minutes} disabled={busy}
+            onChange={(m) => act('set_wait', { p_session: session.id, p_minutes: m })} />
+        )}
+        {session.plan_mode === 'live' ? null : (
           <p className="muted" style={{ marginBottom: 4 }}>Planned rounds · about {session.round_minutes} min each</p>
         )}
         {error && <p className="error">{error}</p>}
         <Courts sessionId={session.id} courts={courts} games={games} venue={venue} nameOf={nameOf}
-          waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} rounds={session.plan_mode === 'rounds'} />
+          waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} rounds={session.plan_mode === 'rounds'} waits={waits} />
         {session.plan_mode === 'rounds' && (
           <RoundsPanel sessionId={session.id} courts={courts} venue={venue} nameOf={nameOf}
             present={players.filter((p) => p.status !== 'out').map((p) => p.player_id)}
             gamesOnCourt={games.length} busy={busy} act={act} now={now} version={version} />
         )}
+        <div style={{ marginTop: 12 }}><CopyToChat code={group.join_code} /></div>
         {lastFinished && now - new Date(lastFinished.ended_at).getTime() < 15 * 60 * 1000 && (
           <p className="note" style={{ marginTop: 10 }}>
             Last game finished: {courts.find((c) => c.court_no === lastFinished.court_no)?.label || `${venue} ${lastFinished.court_no}`} at {clock(lastFinished.ended_at)}.{' '}

@@ -39,7 +39,7 @@ erDiagram
 | `group_settings` | one per group | courts, hold time, scoring, default end time |
 | `players` | one per person, guests too | guests have `guest_date`; `legacy_id` links to the old app |
 | `player_balance` | one per roster player | sessions, games, carry credit (-3 to 3) |
-| `sessions` | one per session | one live session per group at a time; keeps the format it was played in |
+| `sessions` | one per session | one live session per group at a time; keeps the format it was played in; live or planned rounds, automatic refill and the wait for the other court (`wait_minutes`) |
 | `session_players` | player per session | Players today status, Leaves at, time present, time waited, games, carry bonus |
 | `games` | one per game | court, start/end; one game per court at a time |
 | `session_courts` | court per session | each court's own opening and closing time, optional label ("Court 5"), and a close-after-this-game flag |
@@ -80,7 +80,11 @@ The old app enforced the rules in the page. Here the database enforces them, so 
 | `get_plan_strength` | tier code | team strength per planned game |
 | `fill_court` | staff | the match engine: picks the players and sides for a court and starts the game; returns only the game id |
 | `start_game`, `finish_game`, `void_game` | staff | games on court |
-| `get_board` | anyone with the link | the player view |
+| `set_wait`, `court_waits` | staff | wait for the other court (0, 5, 10 or 15 min) so courts refill together; which courts are waiting and until when |
+| `get_stats` | anyone with the link | stats from ended sessions: sessions, games, attendance, waits, partners (no win/loss) |
+| `get_skill_stats` | tier code | win/loss, win %, partnerships, match style per session |
+| `export_games`, `export_attendance` | admin | rows for the CSV downloads (no skill columns) |
+| `get_board` | anyone with the link | the player view (includes which courts are waiting) |
 
 ## Other sports
 

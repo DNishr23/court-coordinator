@@ -129,3 +129,12 @@ table.plan .str { font-size: 0.75rem; color: #8a5a00; background: #fff4dd; borde
   .plan-scroll { display: none; }
   .plan-list { display: block; }
 }
+
+/* Step 11: stats tables scroll sideways inside their card on narrow phones (BR-13) */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap .table { min-width: 420px; }
+
+/* 3D court view */
+.court3d { width: 100%; margin: 8px 0 4px; border-radius: 10px; overflow: hidden; touch-action: none; background: linear-gradient(#eef3f1, #dfe7e3); }
+.court3d canvas { display: block; width: 100% !important; }
+@media (prefers-color-scheme: dark) { .court3d { background: linear-gradient(#1c2522, #141b18); } }

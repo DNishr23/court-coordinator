@@ -20,7 +20,7 @@ export type CourtGame = {
 
 type Act = (fn: string, args: Record<string, unknown>) => void
 
-export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGame, busy, act, now, rounds = false }: {
+export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGame, busy, act, now, rounds = false, waits = {} }: {
   sessionId: number
   courts: SessionCourt[]
   games: CourtGame[]
@@ -32,6 +32,7 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
   act: Act
   now: number
   rounds?: boolean // planned rounds: courts fill by round, not one at a time
+  waits?: Record<number, string> // free courts waiting for the other court, until when
 }) {
   // Court changes (edit, add, show closed) stay tucked away behind "Change courts"
   // once the session is running, so the court cards stay simple.
@@ -61,7 +62,7 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
                     </button>
                   )}
                 </span>
-                <CourtTag court={c} game={!!game} notOpen={notOpen} closed={closed(c)} now={now} />
+                <CourtTag court={c} game={!!game} notOpen={notOpen} closed={closed(c)} now={now} waitUntil={game ? undefined : waits[c.court_no]} venue={venue} />
               </div>
               {game && <GameRow key={game.id} game={game} nameOf={nameOf} busy={busy} act={act} now={now} />}
               {!rounds && !game && !notOpen && !closed(c) && !c.closing_after_game && (
@@ -99,7 +100,9 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
   )
 }
 
-function CourtTag({ court, game, notOpen, closed, now }: { court: SessionCourt; game: boolean; notOpen: boolean; closed: boolean; now: number }) {
+function CourtTag({ court, game, notOpen, closed, now, waitUntil, venue }: { court: SessionCourt; game: boolean; notOpen: boolean; closed: boolean; now: number; waitUntil?: string; venue: string }) {
+  if (waitUntil && new Date(waitUntil).getTime() > now)
+    return <span className="tag">Waiting for the other {venue.toLowerCase()} · by {clock(waitUntil)}</span>
   if (notOpen) return <span className="tag">Opens {clock(court.opens_at)} · in {minutesUntil(court.opens_at, now)} min</span>
   if (court.closing_after_game) return <span className="tag">Closes after this game</span>
   if (closed && !game) return <span className="muted">Closed</span>

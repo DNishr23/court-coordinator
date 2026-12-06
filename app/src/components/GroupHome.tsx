@@ -7,6 +7,7 @@ import { Today } from './Today'
 import { SkillProvider } from '../lib/skill'
 import { PrivatePanel } from './PrivatePanel'
 import { People } from './People'
+import { StaffStats } from './Stats'
 
 export function GroupHome({ membership, isOwner, onGroupChanged }: { membership: Membership; isOwner: boolean; onGroupChanged: () => void }) {
   const { group, role } = membership
@@ -36,6 +37,7 @@ export function GroupHome({ membership, isOwner, onGroupChanged }: { membership:
         </div>
       </section>
       <Today group={group} />
+      <StaffStats group={group} role={role} />
       <Roster groupId={group.id} role={role} />
       <People groupId={group.id} isOwner={isOwner} archived={!!group.archived_at} onArchiveChanged={onGroupChanged} />
       <PrivatePanel />
