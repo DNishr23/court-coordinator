@@ -15,8 +15,7 @@ const boardCode = new URLSearchParams(window.location.search).get('g')
 export default function App() {
   if (boardCode) {
     return (
-      <main>
-        <h1>Court Coordinator</h1>
+      <main className="wide">
         <Board code={boardCode} />
       </main>
     )
@@ -28,10 +27,9 @@ function StaffApp() {
   const { session, loading } = useAuth()
 
   return (
-    <main>
-      <h1>Court Coordinator</h1>
+    <main className="wide">
       {loading && <p className="muted">Loading…</p>}
-      {!loading && !session && <SignIn />}
+      {!loading && !session && <><h1>Court Coordinator</h1><SignIn /></>}
       {/* key: a different person signing in starts with a fresh screen */}
       {session && <StaffHome key={session.user.id} session={session} />}
     </main>
@@ -90,9 +88,12 @@ function StaffHome({ session }: { session: Session }) {
 
   return (
     <>
-      <div className="spread">
-        <p className="muted" style={{ margin: 0 }}>{session.user.email}</p>
-        <button type="button" className="link" onClick={signOut}>Sign out</button>
+      <div className="topbar">
+        <span className="eyebrow">Court Coordinator</span>
+        <span className="topbar-right">
+          <span className="muted">{session.user.email}</span>
+          <button type="button" className="link" onClick={signOut}>Sign out</button>
+        </span>
       </div>
       {error && <p className="error">{error}</p>}
       {memberships === null && !error && <p className="muted">Loading…</p>}

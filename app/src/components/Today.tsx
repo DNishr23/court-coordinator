@@ -3,7 +3,7 @@
 //
 // Courts are filled by the database's match engine (fill_open_courts / fill_court), so
 // tiers and Flex never reach this screen or this phone (BR-07, BR-08).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useBoardSignal } from '../lib/useBoardSignal'
 import type { Format, Group } from '../lib/types'
@@ -196,86 +196,147 @@ export function Today({ group }: { group: Group }) {
   const nameOf = (id: number) => players.find((p) => p.player_id === id)?.player.name ?? '?'
   const notHere = roster.filter((r) => !players.some((p) => p.player_id === r.id))
 
+  const live = session.plan_mode === 'live'
+  const summary = live
+    ? [session.auto_fill ? 'Auto-fill on' : 'Auto-fill off',
+       session.auto_fill && courts.length > 1 ? (session.wait_minutes ? `waits up to ${session.wait_minutes} min for the other ${format.venue_word}` : 'refills straight away') : null]
+        .filter(Boolean).join(' · ')
+    : `Planned rounds · about ${session.round_minutes} min each`
+
   return (
-    <>
-      <section className="card">
-        <div className="spread">
-          <h2>Today</h2>
-          <span className="muted">
-            {clock(session.started_at)}{session.planned_end_at && <> – {clock(session.planned_end_at)}</>}
-          </span>
-        </div>
-        {session.plan_mode === 'live' ? (
-          <div className="spread" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-            <label className="check">
-              <input type="checkbox" checked={session.auto_fill} disabled={busy}
-                onChange={(e) => act('set_auto_fill', { p_session: session.id, p_on: e.target.checked })} />
-              Fill {format.venue_word}s automatically
-            </label>
-            <button type="button" className="link" disabled={busy}
-              onClick={() => act('set_plan_mode', { p_session: session.id, p_mode: 'rounds' })}>Switch to planned rounds</button>
+    <div className="split">
+      <div className="split-main">
+        <section className="card">
+          <div className="spread" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
+            <div>
+              <h2 style={{ margin: 0 }}>Today</h2>
+              <span className="muted">
+                {clock(session.started_at)}{session.planned_end_at && <> – {clock(session.planned_end_at)}</>}
+              </span>
+            </div>
+            <CopyToChat code={group.join_code} />
           </div>
-        ) : null}
-        {session.plan_mode === 'live' && session.auto_fill && courts.length > 1 && (
-          <WaitChoice venue={venue} value={session.wait_minutes} disabled={busy}
-            onChange={(m) => act('set_wait', { p_session: session.id, p_minutes: m })} />
-        )}
-        {session.plan_mode === 'live' ? null : (
-          <p className="muted" style={{ marginBottom: 4 }}>Planned rounds · about {session.round_minutes} min each</p>
-        )}
-        {error && <p className="error">{error}</p>}
-        <Courts sessionId={session.id} courts={courts} games={games} venue={venue} nameOf={nameOf}
-          waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} rounds={session.plan_mode === 'rounds'} waits={waits} />
-        {session.plan_mode === 'rounds' && (
-          <RoundsPanel sessionId={session.id} courts={courts} venue={venue} nameOf={nameOf}
-            present={players.filter((p) => p.status !== 'out').map((p) => p.player_id)}
-            gamesOnCourt={games.length} busy={busy} act={act} now={now} version={version} />
-        )}
-        <div style={{ marginTop: 12 }}><CopyToChat code={group.join_code} /></div>
-        {lastFinished && now - new Date(lastFinished.ended_at).getTime() < 15 * 60 * 1000 && (
-          <p className="note" style={{ marginTop: 10 }}>
-            Last game finished: {courts.find((c) => c.court_no === lastFinished.court_no)?.label || `${venue} ${lastFinished.court_no}`} at {clock(lastFinished.ended_at)}.{' '}
-            <button type="button" className="link" disabled={busy} style={{ padding: 0 }}
-              onClick={() => act('undo_finish', { p_game: lastFinished.id })}>Undo</button>
-            {' '}(puts that game back on and cancels any game started after it on that {format.venue_word})
-          </p>
-        )}
-      </section>
+          {error && <p className="error">{error}</p>}
+          <Courts sessionId={session.id} courts={courts} games={games} venue={venue} nameOf={nameOf}
+            waiting={waiting} perGame={perGame} busy={busy} act={act} now={now} rounds={!live} waits={waits} />
+          <SessionSettings summary={summary}>
+            {live ? (
+              <>
+                <label className="check">
+                  <input type="checkbox" checked={session.auto_fill} disabled={busy}
+                    onChange={(e) => act('set_auto_fill', { p_session: session.id, p_on: e.target.checked })} />
+                  Fill {format.venue_word}s automatically
+                </label>
+                {session.auto_fill && courts.length > 1 && (
+                  <WaitChoice venue={venue} value={session.wait_minutes} disabled={busy}
+                    onChange={(m) => act('set_wait', { p_session: session.id, p_minutes: m })} />
+                )}
+                <button type="button" className="link" style={{ paddingLeft: 0, marginTop: 6 }} disabled={busy}
+                  onClick={() => act('set_plan_mode', { p_session: session.id, p_mode: 'rounds' })}>Switch to planned rounds</button>
+              </>
+            ) : (
+              <p className="note" style={{ margin: 0 }}>Use Switch to live under the plan to go back to live refills.</p>
+            )}
+          </SessionSettings>
+          {!live && (
+            <RoundsPanel sessionId={session.id} courts={courts} venue={venue} nameOf={nameOf}
+              present={players.filter((p) => p.status !== 'out').map((p) => p.player_id)}
+              gamesOnCourt={games.length} busy={busy} act={act} now={now} version={version} />
+          )}
+          {lastFinished && now - new Date(lastFinished.ended_at).getTime() < 15 * 60 * 1000 && (
+            <p className="note" style={{ marginTop: 10 }}>
+              Last game finished: {courts.find((c) => c.court_no === lastFinished.court_no)?.label || `${venue} ${lastFinished.court_no}`} at {clock(lastFinished.ended_at)}.{' '}
+              <button type="button" className="link" disabled={busy} style={{ padding: 0 }}
+                onClick={() => act('undo_finish', { p_game: lastFinished.id })}>Undo</button>
+              {' '}(puts that game back on and cancels any game started after it on that {format.venue_word})
+            </p>
+          )}
+        </section>
+      </div>
 
-      <section className="card">
-        <h2>Players today</h2>
-        <ul className="list">
-          {players
-            .slice()
-            .sort((a, b) => a.player.name.localeCompare(b.player.name))
-            .map((p) => {
-              const game = games.find((g) => g.game_players.some((gp) => gp.player_id === p.player_id && !gp.left_at))
-              return (
-                <li key={p.player_id} className="today-row">
-                  <span className="who">
-                    {p.player.name}
-                    {p.player.is_guest && <span className="muted"> (guest)</span>}
-                    <span className="muted"> · {p.games_played}{game ? ' · on ' + format.venue_word : ''}</span>
-                    {game && <> <SwapOut gameId={game.id} playerId={p.player_id} busy={busy} act={act} /></>}
-                  </span>
-                  <select aria-label={`${p.player.name} status`} value={p.status} disabled={busy}
-                    onChange={(e) => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: e.target.value, p_leaves_at: p.leaves_at })}>
-                    {(Object.keys(statusLabel) as Status[]).map((st) => <option key={st} value={st}>{statusLabel[st]}</option>)}
-                  </select>
-                  <input type="time" aria-label={`${p.player.name} leaves at`} title="Leaves at" value={hhmm(p.leaves_at)}
-                    onChange={(e) => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: p.status, p_leaves_at: e.target.value ? atTime(e.target.value, new Date(session.started_at)) : null })} />
-                </li>
-              )
-            })}
-        </ul>
-        <p className="note" style={{ marginTop: 6 }}>Number = games today. Leaves at: no new game after that time.</p>
-        <AddToToday sessionId={session.id} notHere={notHere} busy={busy} act={act} />
-      </section>
+      <div className="split-side">
+        <section className="card">
+          <div className="spread"><h2>Players today</h2><span className="muted">{players.filter((p) => p.status !== 'out').length} here</span></div>
+          <ul className="list">
+            {players
+              .slice()
+              .sort((a, b) => a.player.name.localeCompare(b.player.name))
+              .map((p) => {
+                const game = games.find((g) => g.game_players.some((gp) => gp.player_id === p.player_id && !gp.left_at))
+                return (
+                  <TodayRow key={p.player_id} p={p} onCourt={!!game} venue={format.venue_word} busy={busy}
+                    sessionStart={session.started_at}
+                    swap={game ? <SwapOut gameId={game.id} playerId={p.player_id} busy={busy} act={act} /> : null}
+                    onChange={(status, leaves) => act('set_player_status', { p_session: session.id, p_player: p.player_id, p_status: status, p_leaves_at: leaves })} />
+                )
+              })}
+          </ul>
+          <p className="note" style={{ marginTop: 6 }}>Number = games today. "Leaves at…" in the list stops new games after that time.</p>
+          <AddToToday sessionId={session.id} notHere={notHere} busy={busy} act={act} />
+        </section>
 
-      <section className="card">
-        <EndSession busy={busy} onEnd={() => act('end_session', { p_session: session.id })} hasGamesOnCourt={games.length > 0} />
-      </section>
-    </>
+        <section className="card">
+          <EndSession busy={busy} onEnd={() => act('end_session', { p_session: session.id })} hasGamesOnCourt={games.length > 0} />
+        </section>
+      </div>
+    </div>
+  )
+}
+
+// Session settings, folded into one line once the session is running.
+function SessionSettings({ summary, children }: { summary: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="settings-line">
+      <div className="spread">
+        <span className="note">{summary}</span>
+        <button type="button" className="link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Done' : 'Session settings'}</button>
+      </div>
+      {open && <div className="settings-body">{children}</div>}
+    </div>
+  )
+}
+
+// One player in Players today. The "Leaves at" time box shows only when it's set or being
+// set, instead of an empty box on every row.
+function TodayRow({ p, onCourt, venue, busy, sessionStart, swap, onChange }: {
+  p: TodayPlayer
+  onCourt: boolean
+  venue: string
+  busy: boolean
+  sessionStart: string
+  swap: ReactNode
+  onChange: (status: Status, leaves: string | null) => void
+}) {
+  const [leaving, setLeaving] = useState(false)
+  const showTime = leaving || !!p.leaves_at
+  return (
+    <li className="today-row">
+      <span className="who">
+        {p.player.name}
+        {p.player.is_guest && <span className="muted"> (guest)</span>}
+        <span className="muted"> · {p.games_played}{onCourt ? ' · on ' + venue : ''}</span>
+        {swap && <> {swap}</>}
+      </span>
+      <span className="today-controls">
+        {showTime && (
+          <>
+            <input type="time" aria-label={`${p.player.name} leaves at`} value={hhmm(p.leaves_at)} autoFocus={leaving && !p.leaves_at}
+              onChange={(e) => onChange(p.status, e.target.value ? atTime(e.target.value, new Date(sessionStart)) : null)} />
+            <button type="button" className="link" aria-label={`Clear leaving time for ${p.player.name}`} disabled={busy}
+              onClick={() => { setLeaving(false); if (p.leaves_at) onChange(p.status, null) }}>✕</button>
+          </>
+        )}
+        <select aria-label={`${p.player.name} status`} value={p.status} disabled={busy}
+          onChange={(e) => {
+            if (e.target.value === 'leave') return setLeaving(true)
+            onChange(e.target.value as Status, p.leaves_at)
+          }}>
+          {(Object.keys(statusLabel) as Status[]).map((st) => <option key={st} value={st}>{statusLabel[st]}</option>)}
+          {!showTime && <option value="leave">Leaves at…</option>}
+        </select>
+      </span>
+    </li>
   )
 }
 

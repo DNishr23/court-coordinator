@@ -2,6 +2,7 @@
 // (add a court, move its times, rename it, close it after the game or straight away).
 import { useState } from 'react'
 import { clock, hhmm, atTime, minutesUntil, minutesSince } from '../lib/time'
+import { CourtTile, type TileState } from './CourtTile'
 
 export type SessionCourt = {
   court_no: number
@@ -46,38 +47,44 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
 
   return (
     <>
-      <ul className="list">
+      <div className="tiles">
         {shown.map((c) => {
           const game = games.find((g) => g.court_no === c.court_no)
           const notOpen = new Date(c.opens_at).getTime() > now
+          const waitUntil = !game && waits[c.court_no] && new Date(waits[c.court_no]).getTime() > now ? waits[c.court_no] : undefined
+          const st: TileState = game ? 'playing' : notOpen ? 'opens' : closed(c) ? 'closed' : waitUntil ? 'waiting' : 'free'
+          const sides = game ? [1, 2].map((n) => game.game_players.filter((gp) => gp.side === n && !gp.left_at)
+            .sort((x, y) => x.slot - y.slot).map((gp) => nameOf(gp.player_id))) : null
           return (
-            <li key={c.court_no} style={{ display: 'block' }}>
-              <div className="spread">
-                <span>
-                  <strong>{name(c)}</strong>{' '}
-                  {manage && (
-                    <button type="button" className="link" style={{ padding: '0 4px' }}
-                      onClick={() => setEditing(editing === c.court_no ? null : c.court_no)}>
-                      {editing === c.court_no ? 'Done' : 'Edit'}
-                    </button>
-                  )}
-                </span>
-                <CourtTag court={c} game={!!game} notOpen={notOpen} closed={closed(c)} now={now} waitUntil={game ? undefined : waits[c.court_no]} venue={venue} />
-              </div>
-              {game && <GameRow key={game.id} game={game} nameOf={nameOf} busy={busy} act={act} now={now} />}
+            <CourtTile key={c.court_no} name={name(c)} state={st} sides={sides}
+              meta={game ? `${minutesSince(game.started_at, now)} min${c.closing_after_game ? ' · last game' : ''}`
+                : <CourtTag court={c} game={false} notOpen={notOpen} closed={closed(c)} now={now} venue={venue} />}
+              note={notOpen ? `Opens ${clock(c.opens_at)} · in ${minutesUntil(c.opens_at, now)} min`
+                : closed(c) ? 'Closed'
+                : waitUntil ? <>Waiting for the other {venue.toLowerCase()}<br />fills by {clock(waitUntil)}</>
+                : 'Free'}>
+              {game && <GameRow key={game.id} game={game} nameOf={nameOf} busy={busy} act={act} />}
               {!rounds && !game && !notOpen && !closed(c) && !c.closing_after_game && (
-                <div className="row" style={{ marginTop: 6 }}>
+                <div className="tile-actions">
                   <button type="button" className="secondary" disabled={busy || waiting < perGame}
                     onClick={() => act('fill_court', { p_session: sessionId, p_court: c.court_no })}>
                     {waiting < perGame ? `Need ${perGame} waiting` : 'Fill now'}
                   </button>
                 </div>
               )}
+              {manage && (
+                <div className="tile-actions">
+                  <button type="button" className="link" style={{ paddingLeft: 0 }}
+                    onClick={() => setEditing(editing === c.court_no ? null : c.court_no)}>
+                    {editing === c.court_no ? 'Done editing' : 'Edit this ' + venue.toLowerCase()}
+                  </button>
+                </div>
+              )}
               {manage && editing === c.court_no && <EditCourt sessionId={sessionId} court={c} hasGame={!!game} busy={busy} act={act} />}
-            </li>
+            </CourtTile>
           )
         })}
-      </ul>
+      </div>
       <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
         {!manage ? (
           <button type="button" className="link" style={{ paddingLeft: 0 }} onClick={() => setManage(true)}>
@@ -100,14 +107,12 @@ export function Courts({ sessionId, courts, games, venue, nameOf, waiting, perGa
   )
 }
 
-function CourtTag({ court, game, notOpen, closed, now, waitUntil, venue }: { court: SessionCourt; game: boolean; notOpen: boolean; closed: boolean; now: number; waitUntil?: string; venue: string }) {
-  if (waitUntil && new Date(waitUntil).getTime() > now)
-    return <span className="tag">Waiting for the other {venue.toLowerCase()} · by {clock(waitUntil)}</span>
-  if (notOpen) return <span className="tag">Opens {clock(court.opens_at)} · in {minutesUntil(court.opens_at, now)} min</span>
+function CourtTag({ court, game, notOpen, closed, now }: { court: SessionCourt; game: boolean; notOpen: boolean; closed: boolean; now: number; venue: string }) {
+  if (notOpen) return <span>opens {clock(court.opens_at)}</span>
   if (court.closing_after_game) return <span className="tag">Closes after this game</span>
-  if (closed && !game) return <span className="muted">Closed</span>
+  if (closed && !game) return null
   if (court.closes_at && minutesUntil(court.closes_at, now) <= 10) return <span className="tag">Closes {clock(court.closes_at)}</span>
-  return <span className="muted">{clock(court.opens_at)}–{court.closes_at ? clock(court.closes_at) : 'end'}</span>
+  return <span>{clock(court.opens_at)}–{court.closes_at ? clock(court.closes_at) : 'end'}</span>
 }
 
 function EditCourt({ sessionId, court, hasGame, busy, act }: { sessionId: number; court: SessionCourt; hasGame: boolean; busy: boolean; act: Act }) {
@@ -149,30 +154,25 @@ function EditCourt({ sessionId, court, hasGame, busy, act }: { sessionId: number
   )
 }
 
-function GameRow({ game, nameOf, busy, act, now }: {
+function GameRow({ game, nameOf, busy, act }: {
   game: CourtGame
   nameOf: (id: number) => string
   busy: boolean
   act: Act
-  now: number
 }) {
   const [a, setA] = useState('')
   const [b, setB] = useState('')
-  const side = (n: number) =>
+  const team = (n: number) =>
     game.game_players.filter((gp) => gp.side === n && !gp.left_at).sort((x, y) => x.slot - y.slot).map((gp) => nameOf(gp.player_id)).join(' & ')
   const sets = a !== '' && b !== '' ? [[Number(a), Number(b)]] : null
 
   return (
-    <div style={{ marginTop: 6 }}>
-      <p style={{ margin: '0 0 6px' }}>
-        {side(1)} <span className="muted">vs</span> {side(2)} <span className="muted">· {minutesSince(game.started_at, now)} min</span>
-      </p>
-      <div className="row score-row">
-        <input type="number" min={0} max={99} inputMode="numeric" aria-label="Score, first side" placeholder="–" value={a} onChange={(e) => setA(e.target.value)} />
-        <input type="number" min={0} max={99} inputMode="numeric" aria-label="Score, second side" placeholder="–" value={b} onChange={(e) => setB(e.target.value)} />
-        <button type="button" disabled={busy} onClick={() => act('finish_game', { p_game: game.id, p_sets: sets })}>Game finished</button>
-        <button type="button" className="link" disabled={busy} onClick={() => act('void_game', { p_game: game.id })}>Cancel</button>
-      </div>
+    <div className="tile-actions score-row">
+      <input type="number" min={0} max={99} inputMode="numeric" aria-label={`Score, ${team(1)}`} placeholder="0" value={a} onChange={(e) => setA(e.target.value)} />
+      <span className="muted" aria-hidden="true">–</span>
+      <input type="number" min={0} max={99} inputMode="numeric" aria-label={`Score, ${team(2)}`} placeholder="0" value={b} onChange={(e) => setB(e.target.value)} />
+      <button type="button" disabled={busy} onClick={() => act('finish_game', { p_game: game.id, p_sets: sets })}>Game finished</button>
+      <button type="button" className="link" disabled={busy} onClick={() => act('void_game', { p_game: game.id })}>Cancel</button>
     </div>
   )
 }

@@ -105,9 +105,9 @@ export function BoardStats({ code }: { code: string }) {
   )
 }
 
-export function StaffStats({ group, role }: { group: Group; role: Role }) {
+export function StaffStats({ group, role, startOpen = false }: { group: Group; role: Role; startOpen?: boolean }) {
   const skill = useSkill()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(startOpen)
   return (
     <section className="card">
       <div className="spread">

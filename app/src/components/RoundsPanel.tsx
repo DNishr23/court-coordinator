@@ -1,4 +1,4 @@
-// Planned rounds: the plan as a table, the round on court, and starting the next round.
+// Planned rounds: the plan as court lanes (a list on phones), the round on court, and starting the next round.
 // The plan is worked out by the database (same match engine as live play). Team strength
 // shows only while the tier code is unlocked (BR-03, BR-04).
 import { useEffect, useState } from 'react'
@@ -93,40 +93,47 @@ export function RoundsPanel({ sessionId, courts, venue, nameOf, present, gamesOn
         </div>
       )}
 
+      {/* Wider screens: court lanes. One row per court, rounds left to right. */}
       {rounds.length > 0 && (
-        <div className="plan-scroll">
-          <table className="plan">
+        <div className="plan-scroll lanes-scroll">
+          <table className="lanes">
             <thead>
               <tr>
-                <th>Round</th>
-                {courtNos.map((n) => <th key={n}>{label(n)}</th>)}
-                <th>Sitting out</th>
+                <th />
+                {rounds.map((r) => {
+                  const st = statusOf(r)
+                  const done = st === 'done' || (st === 'started' && gamesOnCourt === 0)
+                  return <th key={r}>Round {r}{done ? ' ✓' : ''}<span className="sub">{clock(startOf(r))}</span></th>
+                })}
               </tr>
             </thead>
             <tbody>
-              {rounds.map((r) => {
-                const games = plan.filter((p) => p.round_no === r)
-                const playing = new Set(games.flatMap((g) => [...g.side1, ...g.side2]))
-                const sitting = present.filter((id) => !playing.has(id)).map(nameOf).sort()
-                const state = statusOf(r)
-                return (
-                  <tr key={r} className={state === 'done' || (state === 'started' && gamesOnCourt === 0) ? 'done' : state === 'started' ? 'now' : ''}>
-                    <td>{r}<span className="sub">{clock(startOf(r))}</span></td>
-                    {courtNos.map((n) => {
-                      const g = games.find((x) => x.court_no === n)
-                      const s = strength.find((x) => x.round_no === r && x.court_no === n)
-                      return (
-                        <td key={n}>
-                          {g ? <>{team(g.side1)} <span className="muted">v</span> {team(g.side2)}
-                            {skill.unlocked && s && <span className="str">{s.side1}–{s.side2}</span>}</>
-                            : <span className="na">{label(n)} not open</span>}
-                        </td>
-                      )
-                    })}
-                    <td>{sitting.length > 3 ? `${sitting.length} sitting out` : sitting.join(', ')}</td>
-                  </tr>
-                )
-              })}
+              {courtNos.map((n) => (
+                <tr key={n}>
+                  <th scope="row">{label(n)}</th>
+                  {rounds.map((r) => {
+                    const g = plan.find((x) => x.round_no === r && x.court_no === n)
+                    const st = statusOf(r)
+                    const cls = st === 'started' && gamesOnCourt > 0 ? 'on' : st === 'done' || st === 'started' ? 'done' : ''
+                    const s = strength.find((x) => x.round_no === r && x.court_no === n)
+                    return (
+                      <td key={r} className={cls}>
+                        {g ? <>{team(g.side1)} <i>v</i> {team(g.side2)}
+                          {skill.unlocked && s && <span className="str">{s.side1}–{s.side2}</span>}</>
+                          : <em className="muted">not open</em>}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+              <tr className="sitting">
+                <th scope="row">Sitting out</th>
+                {rounds.map((r) => {
+                  const playing = new Set(plan.filter((p) => p.round_no === r).flatMap((g) => [...g.side1, ...g.side2]))
+                  const sitting = present.filter((id) => !playing.has(id)).map(nameOf).sort()
+                  return <td key={r}>{sitting.join(', ') || 'nobody'}</td>
+                })}
+              </tr>
             </tbody>
           </table>
         </div>
